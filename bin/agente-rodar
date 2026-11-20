@@ -122,7 +122,7 @@ for modelo in "${cadeia[@]}"; do
       n=$(( $(cat "$contador" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$contador"
       fb=$(yq -r '.fallback.para // "gratis"' "$MODELOS")
       if [ "$n" -ge 2 ] && [ "$modo" != "$fb" ] && [ -z "${AGENTE_MODO:-}" ]; then
-        yq -i ".modo = \"$fb\"" "$MODELOS"; echo 0 > "$contador"
+        sed -i -E "s/^modo: [a-z]+/modo: $fb/" "$MODELOS"; echo 0 > "$contador"
         evento fallback_acionado agente "$(jq -cn --arg de "$modo" --arg para "$fb" --arg m "$modelo" '{de:$de, para:$para, modelo:$m}')"
         avisar "⚠️ Fallback: 2 falhas seguidas de limite/credencial no perfil \`$modo\` ($modelo). Troquei para \`$fb\`. A volta é manual: \`agente modo $modo\`."
         exec "$0" "$papel" "$arq_prompt" --dir "$dir" ${schema:+--schema "$schema"} ${excluir:+--excluir-modelo "$excluir"} ${saida:+--saida "$saida"}

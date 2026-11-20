@@ -26,7 +26,7 @@ case "${1:-status}" in
   modo)
     if [ -n "${2:-}" ]; then
       [ "$(yq -r ".perfis.$2 // \"\"" "$MODELOS")" != "" ] || falha "perfil inexistente: $2 (opções: $(yq -r '.perfis | keys | join(", ")' "$MODELOS"))"
-      yq -i ".modo = \"$2\"" "$MODELOS"; echo 0 > "$ESTADO_DIR/falhas-limite"
+      sed -i -E "s/^modo: [a-z]+/modo: $2/" "$MODELOS"; echo 0 > "$ESTADO_DIR/falhas-limite"
       evento modo_trocado agente "$(jq -cn --arg p "$2" '{perfil:$p}')"
       echo "perfil ativo: $2 (vale a partir da próxima tarefa)"
     else
