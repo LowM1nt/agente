@@ -30,3 +30,4 @@ Formato:
 2026-11-20 · portal · login centralizado num cartão no painel e no web · React · CI 7/7 · autor: agente · https://github.com/LowM1nt/portal/pull/34
 2026-11-20 · portal · painel mostra o perfil de modelos ativo e troca de perfil com confirmação · React, Supabase · CI 7/7 · autor: agente · https://github.com/LowM1nt/portal/pull/35
 2026-11-20 · portal · acabamento do painel fiel à prévia (PRs com merge, gasto em R$, tarefas com título) · React · CI 7/7 · autor: agente (teste completado por mim) · https://github.com/LowM1nt/portal/pull/36
+2026-11-20 · portal · acabamento da performance e da visão geral (títulos das tarefas, abas e números no padrão do design system) · React · CI 7/7, aprovada de primeira · autor: agente · https://github.com/LowM1nt/portal/pull/38
