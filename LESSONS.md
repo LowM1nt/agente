@@ -18,3 +18,4 @@ Queda de internet não é lição: é só um evento.
 <!-- exemplo (apagar quando houver lições reais):
 2026-11-20 · P-006 · reprovada · o teste de "outro workspace" passou porque a consulta não filtrava · sempre incluir o filtro de workspace no repositório, nunca no controller
 -->
+2026-11-20 · P-003 · pr aberta · passou nos portões e na revisão (sonnet → opus) · -
