@@ -1,0 +1,12 @@
+# ~/.config/systemd/user/backup.service
+[Unit]
+Description=Backup diário do banco do agente
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/agente
+ExecStart=%h/agente/bin/backup
+Nice=15
+IOSchedulingClass=idle
+MemoryMax=512M
+TimeoutStartSec=15min

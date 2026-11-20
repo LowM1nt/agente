@@ -22,7 +22,12 @@ timers do systemd ─► agente-noite ─► agente-rodar <papel> ─► harness
 | `bin/agente-semanal` | Teste do perfil grátis e resumo da semana (domingo) |
 | `bin/vigia-conexao` | Detecta queda de internet; o agente dorme em vez de falhar |
 | `bin/fila-saida` | Envia push, PR e avisos em ordem, com backoff |
-| `bin/portoes` | Tipos, lint, testes, build, Semgrep e busca de segredos |
+| `bin/portoes` | Tipos, lint, testes, build, Semgrep e busca de segredos (Docker fora = infra, não reprova) |
+| `bin/painel-sync` | Eventos e posts → Supabase (sem duplicar); executa os comandos do painel (pausar, retomar, trocar perfil, cancelar post) |
+| `bin/agente-post` | Redator + revisor de post (outro modelo, 2 chances), agenda para 09h com janela de veto |
+| `bin/linkedin-publicar` | Publica após a janela (só com `LINKEDIN_PUBLICAR=1`; senão é ensaio); queda na janela a reinicia |
+| `bin/supabase-migrar` | Aplica `sql/supabase/*.sql` no painel, uma vez cada |
+| `bin/backup` | Dump diário (14 dias) e cópia semanal no repo privado |
 | `modelos.yaml` | O switch de perfis: `assinatura`, `gratis`, `barato`, `qualidade` |
 | `prompts/`, `schemas/` | Um prompt por papel; toda saída de modelo é validada por JSON Schema |
 | `units/` | Services e timers do systemd |

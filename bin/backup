@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# backup: dump diário do Postgres do agente (tarefas, eventos, fila, posts) + estado local.
+#   - ~/backups/agente-AAAA-MM-DD.sql.gz, guarda 14 dias
+#   - aos domingos, copia o dump para o repo privado (backups/) e enfileira o push
+# Segredos nunca entram: o .env fica de fora.
+set -uo pipefail
+. "$(dirname "$(readlink -f "$0")")/../lib/comum.sh"
+export AGENTE_PAPEL=backup
+
+dest="${AGENTE_BACKUPS:-$HOME/backups}"; mkdir -p "$dest"
+arq="$dest/agente-$(date +%F).sql.gz"
+pg=$(docker compose -f "$AGENTE_DIR/docker-compose.yml" ps -q postgres 2>/dev/null)
+if [ -n "$pg" ]; then
+  docker exec "$pg" pg_dump -U "$PGUSER" -d "$PGDATABASE" --no-owner | gzip -9 > "$arq.tmp"
+else
+  pg_dump --no-owner | gzip -9 > "$arq.tmp"
+fi
+[ "${PIPESTATUS[0]}" -eq 0 ] && [ -s "$arq.tmp" ] || { rm -f "$arq.tmp"; evento backup_falhou agente '{}'; avisar "⚠️ Backup do banco do agente falhou."; exit 1; }
+mv "$arq.tmp" "$arq"
+find "$dest" -name 'agente-*.sql.gz' -mtime +14 -delete
+evento backup_feito agente "$(jq -cn --arg a "$(basename "$arq")" --arg t "$(du -h "$arq" | cut -f1)" '{arquivo:$a, tamanho:$t}')"
+
+privado="${AGENTE_PRIVADO:-$HOME/privado}"
+if [ "$(date +%u)" = 7 ] && [ -d "$privado/.git" ]; then
+  mkdir -p "$privado/backups"; cp "$arq" "$privado/backups/"
+  ls -1t "$privado"/backups/agente-*.sql.gz | tail -n +5 | xargs -r rm -f       # guarda 4 semanas no repo
+  git -C "$privado" add -A backups
+  git -C "$privado" -c user.name="${AGENTE_GIT_NOME:-agente}" -c user.email="${AGENTE_GIT_EMAIL:-agente@localhost}" \
+      commit -q -m "backup semanal do banco do agente ($(date +%F))" && \
+    enfileirar push "$(jq -cn --arg d "$privado" '{dir:$d, branch:"main"}')"
+fi
+echo "$arq"
