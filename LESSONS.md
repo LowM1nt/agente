@@ -30,3 +30,4 @@ Queda de internet não é lição: é só um evento.
 2026-11-20 · P-014 · pr aberta · passou nos portões e na revisão (sonnet → opus) · -
 2026-11-20 · P-005 · pr aberta · passou nos portões e na revisão (sonnet → opus) · -
 2026-11-20 · P-006 · pr aberta · passou nos portões e na revisão (sonnet → opus) · -
+2026-11-20 · P-007 · pr aberta · passou nos portões e na revisão (sonnet → opus) · -
