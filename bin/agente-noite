@@ -77,8 +77,9 @@ metricas_tarefa() { # id resultado
       tokens_entrada: (map(.tokens_entrada // 0) | add // 0), tokens_saida: (map(.tokens_saida // 0) | add // 0),
       segundos_modelo: (map(.segundos) | add // 0), custo_usd: (map(.custo_usd // 0) | add // 0),
       modelos: (map(.modelo) | unique)}' "$ESTADO_DIR/uso.jsonl" 2>/dev/null || echo '{}')
-  evento tarefa_metricas agente "$(jq -c --arg i "$item" --arg r "$2" --arg p "$perfil" --argjson t "${t:-0}" \
-      '. + {item: $i, resultado: $r, perfil: $p, tentativas: $t}' <<<"$m")" "$1"
+  local titulo; titulo=$(jq -r '.titulo // ""' "$(pasta_tarefa "$1")/plano.json" 2>/dev/null)
+  evento tarefa_metricas agente "$(jq -c --arg i "$item" --arg r "$2" --arg p "$perfil" --argjson t "${t:-0}" --arg ti "$titulo" \
+      '. + {item: $i, titulo: $ti, resultado: $r, perfil: $p, tentativas: $t}' <<<"$m")" "$1"
 }
 
 rodar_testes() { # wt → 0 se todos passam; relatório em stdout
@@ -263,7 +264,7 @@ planejar() { # quantas
                  on conflict (repo, item_roadmap) do nothing returning id")
     [ -z "$id" ] && continue
     mkdir -p "$(pasta_tarefa "$id")"; printf '%s\n' "$t" > "$(pasta_tarefa "$id")/plano.json"
-    evento tarefa_planejada agente "$(jq -cn --arg i "$item" --arg e "$estado" '{item:$i, estado:$e}')" "$id"
+    evento tarefa_planejada agente "$(jq -cn --arg i "$item" --arg e "$estado" --arg t "$(jq -r .titulo <<<"$t")" --arg n "$nivel" '{item:$i, estado:$e, titulo:$t, nivel:$n}')" "$id"
   done
 }
 
