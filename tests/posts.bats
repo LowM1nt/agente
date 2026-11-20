@@ -74,3 +74,11 @@ inserir_vencido() { sql_t "insert into posts (texto, formato, autor, publicar_em
   [ "$(sql_t "select estado || ' ' || janela_reiniciada || ' ' || (publicar_em > now()) from posts where id=$id")" = "agendado true true" ]
   [ ! -f "$FALSOS_ROTEIRO/linkedin-publicados" ]
 }
+
+@test "exemplos comentados no ACHIEVEMENTS.md nunca viram post" {
+  printf '# ACHIEVEMENTS\n<!-- exemplos:\n2026-11-20 · portal · exemplo inventado · React · - · autor: agente · link\n-->\n' > "$AGENTE_DIR/ACHIEVEMENTS.md"
+  run "$AGENTE_DIR/bin/agente-post"
+  [ "$status" -eq 0 ]
+  [ "$(sql_t "select count(*) from posts")" -eq 0 ]
+  [ ! -f "$FALSOS_ROTEIRO/chamadas" ]
+}
