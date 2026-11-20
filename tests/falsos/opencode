@@ -7,5 +7,6 @@ case "$r" in
   ok:*) jq -cn --arg t "${r#ok:}" '{type:"text", part:{text:$t}}'
         jq -cn '{type:"step_finish", part:{tokens:{input:50, output:10}, cost:0}}' ;;
   limite) jq -cn '{type:"error", error:{message:"429 Too Many Requests: quota exceeded"}}'; exit 0 ;;
+  credencial) jq -cn '{type:"error", error:{name:"APIError", data:{message:"API key not valid. Please pass a valid API key.", statusCode:400}}}'; exit 1 ;;
   *) echo "falhou" >&2; exit 1 ;;
 esac

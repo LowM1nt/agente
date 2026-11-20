@@ -71,3 +71,14 @@ EOF
   [ "$(yq -r .modo "$AGENTE_DIR/modelos.yaml")" = assinatura ]
   [ "$(sql_t "select count(*) from eventos where tipo in ('internet_caiu','internet_voltou')")" -eq 2 ]
 }
+
+@test "chave inválida no opencode é classificada como credencial e o próximo modelo assume" {
+  yq -i '.perfis.gratis.papeis.executor = ["g/exec", "g/exec2"]' "$AGENTE_DIR/modelos.yaml"
+  roteiro g/exec credencial
+  roteiro g/exec2 'ok:{"resumo":"assumiu no lugar do primeiro","arquivos":[]}'
+  run env AGENTE_MODO=gratis "$AGENTE_DIR/bin/agente-rodar" executor "$(prompt_simples)" --schema "$AGENTE_DIR/schemas/executor.json"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$AGENTE_DIR/estado/ultimo-modelo-executor")" = g/exec2 ]
+  [ "$(sql_t "select count(*) from eventos where tipo='credencial_falhou'")" -eq 1 ]
+  echo "$output" | grep -q "API key not valid"
+}

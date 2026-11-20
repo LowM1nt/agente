@@ -39,7 +39,7 @@ contador="$ESTADO_DIR/falhas-limite"
 # classifica o erro de uma tentativa: limite | credencial | outro
 classificar() {
   if grep -qiE '429|rate.?limit|quota|too many requests|resource.?exhausted|usage limit|limit reached' "$1"; then echo limite
-  elif grep -qiE '401|403|unauthori[sz]ed|invalid.*(api.?key|token)|authentication|not logged in|please run /login' "$1"; then echo credencial
+  elif grep -qiE '(^|[^0-9])40[13]([^0-9]|$)|unauthori[sz]ed|invalid.*(api.?key|token)|api.?key not valid|incorrect api key|authentication|not logged in|please run /login' "$1"; then echo credencial
   else echo outro; fi
 }
 
@@ -75,8 +75,11 @@ chamar() { # modelo -> grava texto em $tmp/texto, stderr em $tmp/err
       local mem=(); command -v systemd-run >/dev/null && systemctl --user is-system-running >/dev/null 2>&1 \
         && mem=(systemd-run --user --scope --quiet -p MemoryMax=2G)
       "${mem[@]}" timeout 45m opencode run -m "$m" --format json --dir "$dir" "$(cat "$arq_prompt")" \
-          < /dev/null > "$tmp/bruto" 2> "$tmp/err" || return 1
-      grep -q '"type":"error"' "$tmp/bruto" && { grep '"type":"error"' "$tmp/bruto" >> "$tmp/err"; return 1; }
+          < /dev/null > "$tmp/bruto" 2> "$tmp/err"; local rc=$?
+      # o opencode manda o erro em stdout, como evento JSON
+      jq -r 'select(.type=="error") | .error | "\(.name): \(.data.message // .message // "") (HTTP \(.data.statusCode // "-"))"' \
+         "$tmp/bruto" >> "$tmp/err" 2>/dev/null
+      { [ $rc -ne 0 ] || grep -q '"type":"error"' "$tmp/bruto"; } && return 1
       jq -rs '[.[] | select(.type=="text") | .part.text] | join("")' "$tmp/bruto" > "$tmp/texto" 2>/dev/null || return 1
       uso_in=$(jq -rs '[.[] | .part.tokens.input? // empty] | add // ""' "$tmp/bruto" 2>/dev/null)
       uso_out=$(jq -rs '[.[] | .part.tokens.output? // empty] | add // ""' "$tmp/bruto" 2>/dev/null)
