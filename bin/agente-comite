@@ -25,6 +25,10 @@ base=$(yq -r ".projetos[] | select(.nome == \"$repo\") | .caminho" "$AGENTE_DIR/
 contexto() {
   echo "## Tarefa"; jq . "$d/plano.json"; echo
   [ -f "$base/projeto.yaml" ] && { echo "## projeto.yaml"; cat "$base/projeto.yaml"; echo; }
+  # o texto completo do item no roadmap e as decisões já tomadas (não reabrir)
+  [ -f "$base/ROADMAP.md" ] && { echo "## Item no ROADMAP.md"; awk -v i="**$item " 'index($0, i) {p=1} p && /^- \[/ && !index($0, i) {exit} p' "$base/ROADMAP.md"; echo; }
+  [ -f "$base/docs/decisoes.md" ] && { echo "## Decisões já tomadas (docs/decisoes.md) — não reabrir"; cat "$base/docs/decisoes.md"; echo; }
+  [ -f "$base/docs/eventos.md" ] && { echo "## Contrato de eventos (docs/eventos.md)"; head -40 "$base/docs/eventos.md"; echo; }
   echo "## Estrutura do repo (até 3 níveis)"
   (cd "$base" && find . -maxdepth 3 -not -path '*/node_modules*' -not -path '*/.git*' -not -path '*/bin/*' -not -path '*/obj/*' | sort | head -150)
 }

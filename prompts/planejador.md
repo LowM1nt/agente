@@ -26,6 +26,12 @@ Você não escreve código.
   "outro dono deve ser recusado" quando houver dados.
 - **aceite:** o critério do roadmap, completo, numa frase.
 
+## Decisões
+
+Se o repo tiver `docs/decisoes.md`, ele está no contexto: siga as decisões dele e não as reabra.
+Um item que dependa de uma decisão que **não** está lá deve ir com todas as partes `dificil`
+(fila de difíceis), citando a decisão que falta na descrição da parte.
+
 ## Saída
 
 Responda APENAS com um JSON neste formato, sem texto antes ou depois:

@@ -247,6 +247,8 @@ planejar() { # quantas
     echo "## Lições recentes"; tail -30 "$AGENTE_DIR/LESSONS.md"; echo
     for nome in $(yq -r '.projetos[].nome' "$PROJETOS"); do
       echo "## Roadmap do repo '$nome'"; cat "$(projeto_campo "$nome" caminho)/ROADMAP.md"; echo
+      dec="$(projeto_campo "$nome" caminho)/docs/decisoes.md"
+      [ -f "$dec" ] && { echo "## Decisões do repo '$nome' (docs/decisoes.md) — seguir, não reabrir"; cat "$dec"; echo; }
     done
   } > "$p"
   "$BIN/agente-rodar" planejador "$p" --dir "$AGENTE_DIR" --schema "$SCHEMAS/plano.json" --saida "$saida" || return 1
