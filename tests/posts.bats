@@ -27,7 +27,7 @@ preparar_post() {
   roteiro m-exec 'ok:{"aprovado":false,"resumo":"afirma número que não está na fonte","achados":[{"severidade":"critico","problema":"número inventado"}]}'
   run "$AGENTE_DIR/bin/agente-post"
   [ "$(sql_t "select count(*) from posts")" -eq 0 ]
-  [ "$(sql_t "select count(*) from eventos where tipo='post_reprovado'")" -eq 1 ]
+  [ "$(sql_t "select count(*) from eventos where tipo='post_reprovado'")" -eq 2 ]
 }
 
 @test "a mesma entrega não vira dois posts" {
@@ -81,4 +81,14 @@ inserir_vencido() { sql_t "insert into posts (texto, formato, autor, publicar_em
   [ "$status" -eq 0 ]
   [ "$(sql_t "select count(*) from posts")" -eq 0 ]
   [ ! -f "$FALSOS_ROTEIRO/chamadas" ]
+}
+
+@test "o redator recebe a crítica do revisor e a segunda versão é agendada" {
+  preparar_post
+  roteiro m-exec.1 'ok:{"aprovado":false,"resumo":"afirma fato fora da fonte","achados":[{"severidade":"critico","problema":"inventou um número"}]}'
+  roteiro m-exec.2 'ok:{"aprovado":true,"resumo":"agora só afirma o que está na fonte","achados":[]}'
+  run "$AGENTE_DIR/bin/agente-post"
+  [ "$(sql_t "select estado from posts")" = agendado ]
+  [ "$(grep -cx m-red "$FALSOS_ROTEIRO/chamadas")" -eq 2 ]
+  grep -q "inventou um número" "$AGENTE_DIR/estado/post/prompt-redator.md"
 }

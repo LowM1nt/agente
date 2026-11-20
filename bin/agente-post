@@ -30,30 +30,41 @@ while IFS= read -r linha; do
 done < <(sed '/<!--/,/-->/d' "$AGENTE_DIR/ACHIEVEMENTS.md" | grep -E '^[0-9]{4}-[0-9]{2}-[0-9]{2} · ' | tac)
 [ -z "$fonte" ] && { log "nenhuma entrega nova para postar"; exit 0; }
 
-ultimos=$(sql -c "select string_agg(texto, E'\n---\n' order by id desc) from (select texto from posts where estado = 'publicado' order by id desc limit 10) p")
-{ cat "$AGENTE_DIR/prompts/redator.md"; echo
-  echo "## POSTS.md (siga à risca)"; cat "$AGENTE_DIR/POSTS.md"; echo
-  echo "## Fonte (a única coisa que você pode afirmar)"; echo "$fonte"; echo
-  echo "## Últimos posts (não repita formato nem gancho)"; echo "${ultimos:-nenhum ainda}"
-} > "$d/prompt-redator.md"
-"$BIN/agente-rodar" redator "$d/prompt-redator.md" --schema "$AGENTE_DIR/schemas/post.json" --saida "$d/rascunho.json" --dir "$d" \
-  || { log "redator falhou"; exit 1; }
-if ! jq -e --arg f "$fonte" '.fontes | index($f)' "$d/rascunho.json" >/dev/null; then
-  jq --arg f "$fonte" '.fontes += [$f]' "$d/rascunho.json" > "$d/r.json" && mv "$d/r.json" "$d/rascunho.json"
-fi
+ultimos=$(sql -c "select string_agg(texto, E'\n---\n' order by id desc) from (select id, texto from posts where estado = 'publicado' order by id desc limit 10) p")
+# fatos verificáveis: se a entrega aponta para uma PR, o título e a descrição dela entram como fonte
+pr_url=$(grep -oE 'https://github.com/[^ ]+/pull/[0-9]+' <<<"$fonte" | head -1)
+detalhe=""
+[ -n "$pr_url" ] && detalhe=$(gh pr view "$pr_url" --json title,body,additions,deletions,changedFiles \
+  -q '"Título: \(.title)\nMudança: +\(.additions)/-\(.deletions) em \(.changedFiles) arquivos\n\n\(.body)"' 2>/dev/null | head -c 4000)
+fontes_txt="$fonte${detalhe:+$'\n\n### Descrição da PR (fatos que também podem ser citados)\n'$detalhe}"
+rm -f "$d/critica.md"
+for tentativa in 1 2; do       # o redator tem uma segunda chance com a crítica do revisor
+  { cat "$AGENTE_DIR/prompts/redator.md"; echo
+    echo "## POSTS.md (siga à risca)"; cat "$AGENTE_DIR/POSTS.md"; echo
+    echo "## Fonte (a única coisa que você pode afirmar)"; echo "$fontes_txt"; echo
+    echo "## Últimos posts (não repita formato nem gancho)"; echo "${ultimos:-nenhum ainda}"
+    if [ -f "$d/critica.md" ]; then echo; echo "## O revisor reprovou a versão anterior. Corrija exatamente isto, sem acrescentar nada novo:"; cat "$d/critica.md"; fi
+  } > "$d/prompt-redator.md"
+  "$BIN/agente-rodar" redator "$d/prompt-redator.md" --schema "$AGENTE_DIR/schemas/post.json" --saida "$d/rascunho.json" --dir "$d" \
+    || { log "redator falhou"; exit 1; }
+  if ! jq -e --arg f "$fonte" '.fontes | index($f)' "$d/rascunho.json" >/dev/null; then
+    jq --arg f "$fonte" '.fontes += [$f]' "$d/rascunho.json" > "$d/r.json" && mv "$d/r.json" "$d/rascunho.json"
+  fi
 
-{ cat "$AGENTE_DIR/prompts/revisor-post.md"; echo
-  echo "## POSTS.md"; cat "$AGENTE_DIR/POSTS.md"; echo
-  echo "## Fonte"; echo "$fonte"; echo
-  echo "## Rascunho"; jq . "$d/rascunho.json"; echo
-  echo "## Últimos posts"; echo "${ultimos:-nenhum ainda}"
-} > "$d/prompt-revisor.md"
-"$BIN/agente-rodar" revisor "$d/prompt-revisor.md" --schema "$AGENTE_DIR/schemas/veredito.json" --saida "$d/veredito.json" \
-  --excluir-modelo "$(cat "$ESTADO_DIR/ultimo-modelo-redator")" --dir "$d" || { log "revisor de post falhou"; exit 1; }
-if ! jq -e '.aprovado and ([.achados[] | select(.severidade != "menor")] | length == 0)' "$d/veredito.json" >/dev/null; then
-  evento post_reprovado agente "$(jq -c '{resumo, achados}' "$d/veredito.json")"
-  log "post reprovado pelo revisor: $(jq -r .resumo "$d/veredito.json")"; exit 0
-fi
+  { cat "$AGENTE_DIR/prompts/revisor-post.md"; echo
+    echo "## POSTS.md"; cat "$AGENTE_DIR/POSTS.md"; echo
+    echo "## Fonte"; echo "$fontes_txt"; echo
+    echo "## Rascunho"; jq . "$d/rascunho.json"; echo
+    echo "## Últimos posts"; echo "${ultimos:-nenhum ainda}"
+  } > "$d/prompt-revisor.md"
+  "$BIN/agente-rodar" revisor "$d/prompt-revisor.md" --schema "$AGENTE_DIR/schemas/veredito.json" --saida "$d/veredito.json" \
+    --excluir-modelo "$(cat "$ESTADO_DIR/ultimo-modelo-redator")" --dir "$d" || { log "revisor de post falhou"; exit 1; }
+  jq -e '.aprovado and ([.achados[] | select(.severidade != "menor")] | length == 0)' "$d/veredito.json" >/dev/null && break
+  evento post_reprovado agente "$(jq -c --argjson t "$tentativa" '{tentativa: $t, resumo, achados}' "$d/veredito.json")"
+  log "post reprovado pelo revisor (tentativa $tentativa): $(jq -r .resumo "$d/veredito.json")"
+  [ "$tentativa" -eq 2 ] && exit 0
+  { jq -r .resumo "$d/veredito.json"; jq -r '.achados[] | "- [\(.severidade)] \(.problema) → \(.sugestao // "")"' "$d/veredito.json"; } > "$d/critica.md"
+done
 
 # janela de veto: publica no próximo 09h (se já passou das 07h, no 09h de amanhã)
 publicar_em=$( [ "$(date +%H)" -lt 7 ] && date -d 'today 09:00' -Iseconds || date -d 'tomorrow 09:00' -Iseconds )

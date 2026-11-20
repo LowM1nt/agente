@@ -4,7 +4,8 @@
 modelo=""; while [ $# -gt 0 ]; do [ "$1" = --model ] && modelo="$2"; shift; done
 cat > /dev/null
 echo "$modelo" >> "$FALSOS_ROTEIRO/chamadas"
-r=$(cat "$FALSOS_ROTEIRO/$modelo" 2>/dev/null || echo erro)
+n=$(grep -cx "$modelo" "$FALSOS_ROTEIRO/chamadas")          # roteiro por chamada: <modelo>.<n>, senão <modelo>
+r=$(cat "$FALSOS_ROTEIRO/$modelo.$n" 2>/dev/null || cat "$FALSOS_ROTEIRO/$modelo" 2>/dev/null || echo erro)
 case "$r" in
   ok:*) jq -cn --arg t "${r#ok:}" '{type:"result", is_error:false, result:$t, total_cost_usd:0.01, usage:{input_tokens:100, output_tokens:20}}' ;;
   limite) echo "API Error: 429 rate limit exceeded" >&2; exit 1 ;;

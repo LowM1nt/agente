@@ -7,7 +7,7 @@ modo: assinatura            # assinatura | gratis | barato | qualidade
 perfis:
   assinatura:               # assinatura PESSOAL do Claude, só pelo binário oficial `claude -p`
     harness: claude-code    # P1 resolvida: sem plugin de terceiros; o agente chama o CLI oficial
-    papeis: { planejador: sonnet, executor: sonnet, revisor: opus, redator: haiku }
+    papeis: { planejador: sonnet, executor: sonnet, revisor: opus, redator: sonnet }   # redator Sonnet: o Haiku inventava fatos nos posts (20/11)
     prs_por_noite: 2        # uso moderado, sem paralelismo
     janela: "01:00-05:00"
 
