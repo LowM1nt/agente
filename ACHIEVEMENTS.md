@@ -18,3 +18,4 @@ Formato:
 2026-11-20 · portal · calendário mostra os deploys da semana · React, .NET 8 · 14 testes · autor: agente · https://github.com/<usuario>/portal/pull/12
 2026-11-20 · agente · defini os portões e o comitê para partes difíceis · Bash, systemd · - · autor: eu · https://github.com/<usuario>/agente/commit/abc123
 -->
+2026-11-20 · portal · web e painel usam o design system Madrugada, tema escuro padrão e claro por data-theme · React, CSS · CI 7/7 · autor: agente · https://github.com/LowM1nt/portal/pull/10
