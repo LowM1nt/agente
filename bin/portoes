@@ -32,13 +32,21 @@ for i in $(seq 0 $((n-1))); do
     fi
   done
 done
-if [ -d .semgrep ] && command -v docker >/dev/null; then
-  saida=$(docker run --rm -v "$PWD:/src" -w /src semgrep/semgrep semgrep scan --config .semgrep/ --error --quiet \
-            --exclude node_modules --exclude bin --exclude obj 2>&1); rc=$?
-  if [ $rc -eq 0 ]; then echo "- ✅ semgrep"
-  else falhou=1; echo "- ❌ **semgrep** (saída $rc)"; echo '```'; printf '%s\n' "$saida" | tail -25; echo '```'; fi
+infra=0
+if [ -d .semgrep ]; then
+  if ! docker info >/dev/null 2>&1; then
+    infra=1; echo "- ⚠️ **semgrep indisponível** (Docker inacessível: falha de infraestrutura, não do código)"
+  else
+    saida=$(docker run --rm -v "$PWD:/src" -w /src semgrep/semgrep semgrep scan --config .semgrep/ --error --quiet \
+              --exclude node_modules --exclude bin --exclude obj 2>&1); rc=$?
+    if [ $rc -eq 0 ]; then echo "- ✅ semgrep"
+    else falhou=1; echo "- ❌ **semgrep** (saída $rc)"; echo '```'; printf '%s\n' "$saida" | tail -25; echo '```'; fi
+  fi
 fi
 if git grep -nE 'sb_secret_|github_pat_|AIza[0-9A-Za-z_-]{20}|gsk_[0-9A-Za-z]{20}|sk-or-v1-' -- . ':!*.lock' >/dev/null 2>&1; then
   falhou=1; echo "- ❌ **segredo no código**"
 else echo "- ✅ sem segredos"; fi
-exit $falhou
+# 1: o código reprovou · 3: só a infraestrutura falhou (não aprova nem reprova: tenta de novo depois)
+[ $falhou -eq 1 ] && exit 1
+[ $infra -eq 1 ] && exit 3
+exit 0

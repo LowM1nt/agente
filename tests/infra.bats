@@ -80,3 +80,22 @@ load ajudante
   [ "$(sql_t "select payload->>'draft' from fila_saida where tipo='pr'")" = true ]
   grep -q 'P-999 · pr aberta' "$AGENTE_DIR/LESSONS.md"
 }
+
+@test "Docker fora do ar nos portões não conta tentativa: a tarefa espera em 'portoes'" {
+  base="$BATS_TEST_TMPDIR/origem"; wt="$BATS_TEST_TMPDIR/wt"
+  git init -q -b main "$base"; printf 'repos:\n  - nome: x\n    caminho: .\n    testar: "true"\n' > "$base/projeto.yaml"
+  mkdir -p "$base/.semgrep"; echo "rules: []" > "$base/.semgrep/r.yml"
+  git -C "$base" add -A; git -C "$base" -c user.name=t -c user.email=t@t commit -qm base
+  git clone -q "$base" "$wt"
+  printf 'projetos:\n  - nome: portal\n    caminho: %s\n    remoto: LowM1nt/portal\n' "$base" > "$AGENTE_DIR/projetos.yaml"
+  git -C "$AGENTE_DIR" init -q
+  id=$(sql_t "insert into tarefas (repo, item_roadmap, nivel, estado, perfil, tentativas)
+              values ('portal','P-998','barato','portoes','assinatura',1) returning id")
+  d="$AGENTE_DIR/estado/tarefas/$id"; mkdir -p "$d"; echo "$wt" > "$d/worktree"
+  echo '{"item_id":"P-998","titulo":"Teste","aceite":"qualquer coisa"}' > "$d/plano.json"
+  touch "$FALSOS_ROTEIRO/docker-fora"
+  run env AGENTE_IGNORAR_JANELA=1 "$AGENTE_DIR/bin/agente-noite"
+  [ "$(sql_t "select estado || ' ' || tentativas from tarefas where id='$id'")" = "portoes 1" ]
+  [ "$(sql_t "select count(*) from eventos where tipo='infra_falhou'")" -eq 1 ]
+  grep -q 'semgrep indisponível' "$d/portoes.md"
+}

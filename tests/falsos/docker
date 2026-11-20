@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# docker falso: inacessível se $FALSOS_ROTEIRO/docker-fora existir; senão tudo passa
+[ -f "$FALSOS_ROTEIRO/docker-fora" ] && { echo "permission denied while trying to connect to the docker API" >&2; exit 1; }
+exit 0

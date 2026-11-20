@@ -133,8 +133,14 @@ etapa_implementar() {
 
 etapa_portoes() {
   local id="$1" d wt; d=$(pasta_tarefa "$id"); wt=$(cat "$d/worktree")
-  if "$BIN/portoes" "$wt" > "$d/portoes.md" 2>&1; then tarefa_mover "$id" revisao
-  else falhou_tentativa "$id" "portões reprovaram: $(grep -m1 '❌' "$d/portoes.md" | sed 's/^- //')" "$d/portoes.md"; fi
+  "$BIN/portoes" "$wt" > "$d/portoes.md" 2>&1; rc=$?
+  case $rc in
+    0) tarefa_mover "$id" revisao ;;
+    3) evento infra_falhou agente "$(jq -cn --arg e "$(grep -m1 '⚠️' "$d/portoes.md")" '{etapa:"portoes", erro:$e}')" "$id"
+       avisar "⚠️ Infraestrutura: $(grep -m1 '⚠️' "$d/portoes.md" | sed 's/^- //') — a tarefa $(tarefa_campo "$id" item_roadmap) espera, sem contar tentativa."
+       return 1 ;;
+    *) falhou_tentativa "$id" "portões reprovaram: $(grep -m1 '❌' "$d/portoes.md" | sed 's/^- //')" "$d/portoes.md" ;;
+  esac
 }
 
 etapa_revisao() {
@@ -195,7 +201,7 @@ processar() { # id: avança a tarefa até um estado final, respeitando janela e 
       planejada)        etapa_preparar "$id" || return 1 ;;
       testes_de_aceite) etapa_testes "$id" || return 1 ;;
       implementando)    etapa_implementar "$id" || return 1 ;;
-      portoes)          etapa_portoes "$id" ;;
+      portoes)          etapa_portoes "$id" || return 1 ;;
       revisao)          etapa_revisao "$id" || return 1 ;;
       pausada_offline)  "$BIN/vigia-conexao" --esperar ;;
       *)                return 0 ;;   # pr_aberta, mergeada, reprovada, na_fila_de_dificeis
