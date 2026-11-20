@@ -23,3 +23,4 @@ Formato:
 2026-11-20 · portal · painel ganhou a aba Performance (PRs por noite, aprovação nos portões, tokens por tarefa, fila de difíceis, fallbacks) · React, Supabase · CI 7/7, aprovada de primeira · autor: agente · https://github.com/LowM1nt/portal/pull/14
 2026-11-20 · portal · API valida o login do Supabase, cria o workspace pessoal e isola os dados por workspace (404 para outro dono) · .NET 8, EF Core, Testcontainers · CI 7/7 · autor: agente · https://github.com/LowM1nt/portal/pull/18
 2026-11-20 · portal · web entra com Supabase Auth e escolhe o workspace ativo, enviando-o em toda chamada à API · React, Supabase · CI 7/7 · autor: agente · https://github.com/LowM1nt/portal/pull/19
+2026-11-20 · portal · modelo de dados de repositórios, deploys e PRs com isolamento por workspace e migrations testadas do zero · .NET 8, EF Core, Testcontainers · CI 7/7, aprovada de primeira · autor: agente · https://github.com/LowM1nt/portal/pull/20
