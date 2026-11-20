@@ -13,6 +13,9 @@ if [ -z "${_AGENTE_ENV_CARREGADO:-}" ] && [ -f "$AGENTE_DIR/.env" ]; then
   export _AGENTE_ENV_CARREGADO=1
 fi
 export GIT_TERMINAL_PROMPT=0          # git nunca pede senha: sem token, falha (e a fila tenta depois)
+# .NET: Workstation GC (−28% de memória) e o guard de memória com limite de solution pequena.
+# Sem isso o dotnet-guard (kit, medido numa solution grande) bloqueava os builds do executor.
+export DOTNET_gcServer="${DOTNET_gcServer:-0}" DOTNET_GUARD_MB="${DOTNET_GUARD_MB:-2500}"
 export PGHOST="${PGHOST:-127.0.0.1}" PGPORT="${PGPORT:-5432}" PGUSER="${PGUSER:-agente}" PGDATABASE="${PGDATABASE:-agente}"
 case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$PATH:$HOME/.local/bin" ;; esac
 if [ -s "$HOME/.nvm/nvm.sh" ] && ! command -v node >/dev/null 2>&1; then
