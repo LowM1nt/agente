@@ -42,3 +42,4 @@ Queda de internet não é lição: é só um evento.
 2026-11-20 · P-020 · reprovada · revisor reprovou: O importador não grava url nem 'atualizada em', que fazem parte do critério de aceite. O teste que cobre esse critério não verifica esses dois campos, por isso passa mesmo com a implementação in · a revisão semanal transforma isto em regra
 2026-11-20 · P-021 · reprovada · revisor reprovou: Os quatro estados, o isolamento por workspace e o erro numa PR funcionam no caminho principal. Mas, depois de uma falha temporária do GitHub, o SHA gravado fica desatualizado ou nulo. Aí o caminho d · a revisão semanal transforma isto em regra
 2026-11-20 · P-022 · pr aberta · passou nos portões e na revisão (sonnet → opus) · -
+2026-11-20 · P-009 · pr aberta · passou nos portões e na revisão (sonnet → opus) · -
