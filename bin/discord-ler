@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# discord-ler: lê as mensagens novas do canal do agente (bot, só leitura por REST — sem gateway,
+# nada exposto) e responde pelo webhook. Chamado pela fila-saida a cada minuto, só online.
+#   - só aceita mensagens do DONO (DISCORD_MEU_ID); o resto é ignorado
+#   - comandos: pausar · retomar · status · modo [perfil] · cancelar post N · ajuda
+#   - qualquer outro texto vai para estado/discord-entrada.jsonl (o Claude lê nos despertares)
+# Sem DISCORD_BOT_TOKEN / DISCORD_CANAL_ID / DISCORD_MEU_ID no .env, não faz nada.
+set -uo pipefail
+. "$(dirname "$(readlink -f "$0")")/../lib/comum.sh"
+export AGENTE_PAPEL=discord
+
+[ -n "${DISCORD_BOT_TOKEN:-}" ] && [ -n "${DISCORD_CANAL_ID:-}" ] && [ -n "${DISCORD_MEU_ID:-}" ] || exit 0
+ultimo_arq="$ESTADO_DIR/discord-ultimo-id"
+api="${DISCORD_API:-https://discord.com/api/v10}"
+
+if [ ! -s "$ultimo_arq" ]; then
+  # primeira execução: não reprocessa o histórico, só marca o ponto de partida
+  ultimo=$(curl -s -m 20 -H "Authorization: Bot $DISCORD_BOT_TOKEN" "$api/channels/$DISCORD_CANAL_ID/messages?limit=1" | jq -r '.[0].id // "0"')
+  echo "${ultimo:-0}" > "$ultimo_arq"
+  avisar "🤖 Leitor do Discord ligado. Comandos: \`pausar\`, \`retomar\`, \`status\`, \`cancelar post N\`. Outras mensagens chegam para o Claude."
+  exit 0
+fi
+
+c=$(curl -s -o "$ESTADO_DIR/discord-msgs.json" -w '%{http_code}' -m 20 -H "Authorization: Bot $DISCORD_BOT_TOKEN" \
+     "$api/channels/$DISCORD_CANAL_ID/messages?after=$(cat "$ultimo_arq")&limit=50")
+[ "$c" = 200 ] || { log "Discord HTTP $c: $(head -c 200 "$ESTADO_DIR/discord-msgs.json")"; exit 0; }
+
+# a API devolve do mais novo para o mais antigo: processar em ordem cronológica
+jq -c 'sort_by(.id | tonumber) | .[]' "$ESTADO_DIR/discord-msgs.json" | while read -r m; do
+  id=$(jq -r .id <<<"$m"); echo "$id" > "$ultimo_arq"
+  [ "$(jq -r .author.id <<<"$m")" = "$DISCORD_MEU_ID" ] || continue      # só o dono
+  texto=$(jq -r .content <<<"$m" | tr -d '\r' | sed 's/^ *//; s/ *$//')
+  minusc=$(tr '[:upper:]' '[:lower:]' <<<"$texto")
+  case "$minusc" in
+    pausar)   "$AGENTE_DIR/bin/agente" pausar >/dev/null;  avisar "⏸️ Pausado (pedido pelo Discord)." ;;
+    retomar)  "$AGENTE_DIR/bin/agente" retomar >/dev/null; avisar "▶️ Retomado (pedido pelo Discord)." ;;
+    status)   avisar "$(printf '```\n%s\n```' "$("$AGENTE_DIR/bin/agente" status 2>&1 | head -20)")" ;;
+    "modo "*) p="${minusc#modo }"
+              if saida=$("$AGENTE_DIR/bin/agente" modo "$p" 2>&1); then avisar "🔀 $saida"; else avisar "❌ $saida"; fi ;;
+    modo)     avisar "$(printf '```\n%s\n```' "$("$AGENTE_DIR/bin/agente" modo 2>&1 | head -12)")" ;;
+    "cancelar post "*)
+              n="${minusc#cancelar post }"
+              if [[ "$n" =~ ^[0-9]+$ ]]; then avisar "$("$AGENTE_DIR/bin/agente-post" cancelar "$n")"; else avisar "Use: cancelar post N"; fi ;;
+    ajuda|help) avisar "Comandos: \`pausar\`, \`retomar\`, \`status\`, \`cancelar post N\`. Qualquer outra mensagem vai para o Claude." ;;
+    *)        jq -cn --arg id "$id" --arg t "$texto" --arg ts "$(jq -r .timestamp <<<"$m")" '{id:$id, ts:$ts, texto:$t}' \
+                >> "$ESTADO_DIR/discord-entrada.jsonl"
+              avisar "📨 Recebido. O Claude lê no próximo despertar (até 30 min)." ;;
+  esac
+  evento discord_mensagem discord "$(jq -cn --arg c "$minusc" '{comando: ($c | split(" ")[0])}')"
+done
+exit 0

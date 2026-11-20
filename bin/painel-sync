@@ -43,7 +43,9 @@ if [ "$(jq length <<<"$posts")" -gt 0 ]; then
   c=$(supa POST 'posts?on_conflict=id' "$posts" 'resolution=merge-duplicates,return=minimal')
   [[ "$c" =~ ^2 ]] && sql -c "update posts set sincronizado = true where id in ($(jq -r 'map(.id) | join(",")' <<<"$posts"))"
 fi
-supa PATCH 'sincronizacao?id=eq.1' "{\"ultima_vez\": \"$(date -Iseconds)\"}" 'return=minimal' >/dev/null
+supa PATCH 'sincronizacao?id=eq.1' "$(jq -cn --arg t "$(date -Iseconds)" --arg p "$(modo_ativo)" \
+    --argjson ps "$(yq -o=json -I=0 '.perfis | keys' "$MODELOS")" '{ultima_vez: $t, perfil_ativo: $p, perfis_disponiveis: $ps}')" \
+  'return=minimal' >/dev/null
 
 # 3. comandos do painel (lista permitida; o resto é recusado)
 c=$(supa GET 'comandos?estado=eq.pendente&order=id&select=id,comando,args')

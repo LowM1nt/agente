@@ -16,6 +16,8 @@ case "$url" in
     echo "$corpo" >> "$FALSOS_ROTEIRO/linkedin-publicados"
     [ -n "${cabecalhos:-}" ] && printf 'HTTP/2 201\r\nx-restli-id: urn:li:share:999\r\n' > "$cabecalhos"
     responder 201 '' ;;
+  */channels/*/messages*) responder 200 "$(cat "$FALSOS_ROTEIRO/discord-msgs.json" 2>/dev/null || echo '[]')"
+                          [ -z "$saida" ] && cat "$FALSOS_ROTEIRO/discord-msgs.json" 2>/dev/null ;;
   *discord*) echo "$corpo" >> "$FALSOS_ROTEIRO/discord-enviados"; responder "$(cat "$FALSOS_ROTEIRO/discord-http" 2>/dev/null || echo 204)" "" ;;
   *supabase*)
     [ -f "$FALSOS_ROTEIRO/supabase-sem-tabelas" ] && { responder 404 '{"code":"PGRST205"}'; exit 0; }

@@ -23,6 +23,8 @@ setup_file() { :; }
   run "$AGENTE_DIR/bin/painel-sync"            # segunda vez: nada novo para enviar
   [ "$(wc -l < "$FALSOS_ROTEIRO/supabase-eventos")" -eq 1 ]
   grep -q 'sincronizacao' "$FALSOS_ROTEIRO/supabase-patches"
+  grep 'sincronizacao' "$FALSOS_ROTEIRO/supabase-patches" | grep -q '"perfil_ativo":"assinatura"'
+  grep 'sincronizacao' "$FALSOS_ROTEIRO/supabase-patches" | grep -q '"perfis_disponiveis":\["assinatura","gratis"\]'
 }
 
 @test "o botão Pausar do painel pausa o agente; comando fora da lista é recusado" {
