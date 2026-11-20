@@ -1,0 +1,20 @@
+# ACHIEVEMENTS.md — entregas
+
+A fonte única do portfólio, do currículo e dos posts. O agente acrescenta uma linha por entrega
+mergeada; eu acrescento as minhas. **A autoria vem daqui:** um post "eu fiz" só pode citar linhas
+com `autor: eu`.
+
+Formato:
+
+`AAAA-MM-DD · projeto · entrega · stack · métrica · autor: eu | agente · link`
+
+- **entrega:** o que passou a existir, do ponto de vista de quem usa
+- **métrica:** um número verificável (testes, tempo, tamanho), ou `-`
+- **link:** a PR ou o commit
+
+---
+
+<!-- exemplos (apagar quando houver entregas reais):
+2026-11-20 · portal · calendário mostra os deploys da semana · React, .NET 8 · 14 testes · autor: agente · https://github.com/<usuario>/portal/pull/12
+2026-11-20 · agente · defini os portões e o comitê para partes difíceis · Bash, systemd · - · autor: eu · https://github.com/<usuario>/agente/commit/abc123
+-->
