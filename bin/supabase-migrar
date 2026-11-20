@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# supabase-migrar: aplica sql/supabase/*.sql no projeto do painel, em ordem, pela API de gerenciamento.
+# Cada arquivo roda uma vez (registro em public._migracoes). {{PAINEL_EMAIL}} vira o e-mail do .env.
+# Precisa de SUPABASE_ACCESS_TOKEN (token pessoal) e PAINEL_EMAIL.
+set -uo pipefail
+. "$(dirname "$(readlink -f "$0")")/../lib/comum.sh"
+export AGENTE_PAPEL=migrar
+
+: "${SUPABASE_ACCESS_TOKEN:?falta SUPABASE_ACCESS_TOKEN no .env}" "${PAINEL_EMAIL:?falta PAINEL_EMAIL no .env}"
+ref=$(sed -E 's#https://([^.]+)\.supabase\.co.*#\1#' <<<"$SUPABASE_URL")
+consulta() { # sql → imprime o JSON da resposta; sai 1 se HTTP não for 2xx
+  local c; c=$(curl -s -o "$ESTADO_DIR/migrar.json" -w '%{http_code}' -m 60 \
+      -X POST "https://api.supabase.com/v1/projects/$ref/database/query" \
+      -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H 'Content-Type: application/json' \
+      -d "$(jq -cn --arg q "$1" '{query: $q}')")
+  cat "$ESTADO_DIR/migrar.json"; [[ "$c" =~ ^2 ]]
+}
+
+consulta "create table if not exists public._migracoes (nome text primary key, aplicada_em timestamptz not null default now());
+          alter table public._migracoes enable row level security;" >/dev/null || falha "não consegui criar _migracoes"
+for f in "$AGENTE_DIR"/sql/supabase/*.sql; do
+  nome=$(basename "$f")
+  ja=$(consulta "select count(*) as n from public._migracoes where nome = '$nome'" | jq -r '.[0].n')
+  [ "$ja" = 1 ] && { echo "= $nome (já aplicada)"; continue; }
+  corpo=$(sed "s/{{PAINEL_EMAIL}}/$PAINEL_EMAIL/g" "$f")
+  if consulta "$corpo
+insert into public._migracoes (nome) values ('$nome');" >/dev/null; then
+    echo "✓ $nome"; evento migracao_aplicada agente "$(jq -cn --arg n "$nome" '{nome:$n}')"
+  else
+    echo "✗ $nome: $(head -c 400 "$ESTADO_DIR/migrar.json")"; exit 1
+  fi
+done
