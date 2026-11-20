@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# painel-sync: o notebook conversa com o painel (Supabase) — chamado pela fila-saida quando há internet.
+#   1. envia os eventos locais ainda não sincronizados (upsert pelo id: reenviar não duplica)
+#   2. grava "última sincronização"
+#   3. lê os comandos pendentes do painel, confere a lista permitida e executa
+# Enquanto as tabelas do painel não existirem (supabase.sql ainda não rodou), sai em silêncio.
+set -uo pipefail
+. "$(dirname "$(readlink -f "$0")")/../lib/comum.sh"
+export AGENTE_PAPEL=painel
+
+[ -n "${SUPABASE_URL:-}" ] && [ -n "${SUPABASE_SERVICE_ROLE_KEY:-}" ] || exit 0
+API="${SUPABASE_URL%/}/rest/v1"
+r="$ESTADO_DIR/painel-resposta"
+supa() { # metodo caminho [corpo] [prefer] → imprime o código HTTP; corpo da resposta em $r
+  curl -s -o "$r" -w '%{http_code}' -m 30 -X "$1" "$API/$2" \
+    -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
+    -H 'Content-Type: application/json' ${4:+-H "Prefer: $4"} ${3:+-d "$3"}
+}
+
+c=$(supa GET 'sincronizacao?select=id')
+if [ "$c" != 200 ]; then
+  [ -f "$ESTADO_DIR/painel-sem-tabelas" ] || log "tabelas do painel indisponíveis (HTTP $c); rode o supabase.sql"
+  touch "$ESTADO_DIR/painel-sem-tabelas"; exit 0
+fi
+rm -f "$ESTADO_DIR/painel-sem-tabelas"
+
+# 1. eventos, em lotes de 500
+while :; do
+  lote=$(sql -c "select coalesce(json_agg(json_build_object('id', id, 'ts', ts, 'tipo', tipo, 'origem', origem,
+                   'tarefa_id', tarefa_id, 'dados', dados) order by id), '[]')
+                 from (select * from eventos where not sincronizado order by id limit 500) e")
+  [ "$(jq length <<<"$lote")" -eq 0 ] && break
+  c=$(supa POST 'eventos?on_conflict=id' "$lote" 'resolution=merge-duplicates,return=minimal')
+  [[ "$c" =~ ^2 ]] || { log "envio de eventos falhou (HTTP $c): $(head -c 200 "$r")"; exit 0; }
+  ids=$(jq -r 'map(.id) | join(",")' <<<"$lote")
+  sql -c "update eventos set sincronizado = true where id in ($ids)"
+done
+supa PATCH 'sincronizacao?id=eq.1' "{\"ultima_vez\": \"$(date -Iseconds)\"}" 'return=minimal' >/dev/null
+
+# 3. comandos do painel (lista permitida; o resto é recusado)
+c=$(supa GET 'comandos?estado=eq.pendente&order=id&select=id,comando,args')
+[ "$c" = 200 ] || exit 0
+jq -c '.[]' "$r" | while read -r cmd; do
+  id=$(jq -r .id <<<"$cmd"); nome=$(jq -r .comando <<<"$cmd")
+  case "$nome" in
+    pausar)        "$AGENTE_DIR/bin/agente" pausar >/dev/null; estado=executado ;;
+    retomar)       "$AGENTE_DIR/bin/agente" retomar >/dev/null; estado=executado ;;
+    trocar_perfil) p=$(jq -r '.args.perfil // ""' <<<"$cmd")
+                   if [ -n "$p" ] && "$AGENTE_DIR/bin/agente" modo "$p" >/dev/null 2>&1; then estado=executado; else estado=recusado; fi ;;
+    *)             estado=recusado ;;   # cancelar_post, produtos: entram nas fases seguintes
+  esac
+  supa PATCH "comandos?id=eq.$id" "{\"estado\": \"$estado\", \"executado_em\": \"$(date -Iseconds)\"}" 'return=minimal' >/dev/null
+  evento comando_painel painel "$(jq -cn --arg c "$nome" --arg e "$estado" '{comando:$c, estado:$e}')"
+  log "comando do painel: $nome → $estado"
+done
+exit 0

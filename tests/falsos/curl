@@ -1,12 +1,24 @@
 #!/usr/bin/env bash
-# curl falso: offline se $FALSOS_ROTEIRO/offline existir; webhook do Discord grava o corpo e devolve 204
-# (ou o código em $FALSOS_ROTEIRO/discord-http).
+# curl falso.
+# - offline se $FALSOS_ROTEIRO/offline existir
+# - Discord: grava o corpo e devolve 204 (ou o código em $FALSOS_ROTEIRO/discord-http)
+# - Supabase: 404 se $FALSOS_ROTEIRO/supabase-sem-tabelas existir; POST eventos grava o corpo (201);
+#   GET comandos devolve $FALSOS_ROTEIRO/comandos.json; PATCH grava o corpo (204)
 [ -f "$FALSOS_ROTEIRO/offline" ] && exit 7
-corpo=""; url=""
+corpo=""; url=""; saida=""; metodo=GET
 while [ $# -gt 0 ]; do
-  case "$1" in -d) corpo="$2"; shift ;; -o|-w|-m|-H) shift ;; http*) url="$1" ;; esac; shift
+  case "$1" in -d) corpo="$2"; shift ;; -o) saida="$2"; shift ;; -X) metodo="$2"; shift ;; -w|-m|-H) shift ;; http*) url="$1" ;; esac; shift
 done
+responder() { [ -n "$saida" ] && printf '%s' "$2" > "$saida"; printf '%s' "$1"; }
 case "$url" in
-  *discord*) echo "$corpo" >> "$FALSOS_ROTEIRO/discord-enviados"; printf '%s' "$(cat "$FALSOS_ROTEIRO/discord-http" 2>/dev/null || echo 204)" ;;
-  *) printf '204' ;;
+  *discord*) echo "$corpo" >> "$FALSOS_ROTEIRO/discord-enviados"; responder "$(cat "$FALSOS_ROTEIRO/discord-http" 2>/dev/null || echo 204)" "" ;;
+  *supabase*)
+    [ -f "$FALSOS_ROTEIRO/supabase-sem-tabelas" ] && { responder 404 '{"code":"PGRST205"}'; exit 0; }
+    case "$metodo $url" in
+      "POST "*eventos*) echo "$corpo" >> "$FALSOS_ROTEIRO/supabase-eventos"; responder 201 "" ;;
+      "GET "*comandos*) responder 200 "$(cat "$FALSOS_ROTEIRO/comandos.json" 2>/dev/null || echo '[]')" ;;
+      "PATCH "*) echo "$url $corpo" >> "$FALSOS_ROTEIRO/supabase-patches"; responder 204 "" ;;
+      *) responder 200 '[{"id":1}]' ;;
+    esac ;;
+  *) responder 204 "" ;;
 esac

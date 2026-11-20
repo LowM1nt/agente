@@ -75,4 +75,5 @@ while :; do
   break                                   # preserva a ordem
 done
 [ "$processados" -gt 0 ] && log "$processados item(ns) enviado(s)"
+"$AGENTE_DIR/bin/painel-sync" || log "painel-sync falhou"
 exit 0
