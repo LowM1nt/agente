@@ -1,0 +1,14 @@
+# ~/.config/systemd/user/agente-semanal.service
+[Unit]
+Description=Agente de portfólio — revisão semanal, comitê e teste do perfil grátis
+ConditionPathExists=!%h/agente/PAUSADO
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/agente
+EnvironmentFile=%h/agente/.env
+ExecStart=%h/agente/bin/agente-semanal
+Nice=10
+CPUQuota=400%
+MemoryMax=3G
+TimeoutStartSec=3h

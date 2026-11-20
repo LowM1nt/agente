@@ -1,0 +1,10 @@
+# ~/.config/systemd/user/fila-saida.timer
+[Unit]
+Description=Processa a fila de saída a cada minuto
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=1min
+
+[Install]
+WantedBy=timers.target

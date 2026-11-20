@@ -1,0 +1,10 @@
+# Segredos: nunca no git
+.env
+.env.*
+!.env.example
+
+# Estado de execução (uso, locks, planos, worktrees)
+estado/
+PAUSADO
+
+*.log

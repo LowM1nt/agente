@@ -1,0 +1,11 @@
+# ~/.config/systemd/user/vigia-conexao.timer
+[Unit]
+Description=Testa a internet a cada 30 segundos
+
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=30s
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

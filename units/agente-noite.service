@@ -1,0 +1,15 @@
+# ~/.config/systemd/user/agente-noite.service
+[Unit]
+Description=Agente de portfólio — ciclo noturno
+ConditionPathExists=!%h/agente/PAUSADO
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/agente
+EnvironmentFile=%h/agente/.env
+ExecStart=%h/agente/bin/agente-noite
+Nice=10
+IOSchedulingClass=idle
+CPUQuota=600%
+MemoryMax=4G
+TimeoutStartSec=6h

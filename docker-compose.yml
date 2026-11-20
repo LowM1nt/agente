@@ -1,0 +1,43 @@
+# Serviços do notebook. Subir com: docker compose up -d
+# Tudo escuta só em 127.0.0.1: nada fica exposto na rede. Acesso remoto só pela Tailscale.
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    ports: ["127.0.0.1:5432:5432"]
+    environment:
+      POSTGRES_USER: ${PGUSER:-agente}
+      POSTGRES_PASSWORD: ${PGPASSWORD:?defina PGPASSWORD no .env}
+      POSTGRES_DB: ${PGDATABASE:-agente}
+      TZ: America/Sao_Paulo
+    command: ["postgres", "-c", "shared_buffers=128MB", "-c", "max_connections=30"]
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./sql/local.sql:/docker-entrypoint-initdb.d/01-local.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${PGUSER:-agente}"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+
+  n8n:
+    image: n8nio/n8n
+    restart: unless-stopped
+    ports: ["127.0.0.1:5678:5678"]
+    environment:
+      - GENERIC_TIMEZONE=America/Sao_Paulo
+      - TZ=America/Sao_Paulo
+      - N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS=true
+    volumes: ["n8n_data:/home/node/.n8n"]
+
+  # Fase 4: monitor das demos. Pode subir desde já; é leve.
+  uptime-kuma:
+    image: louislam/uptime-kuma:1
+    restart: unless-stopped
+    ports: ["127.0.0.1:3001:3001"]
+    volumes: ["kuma_data:/app/data"]
+
+volumes:
+  pg_data: {}
+  n8n_data: {}
+  kuma_data: {}

@@ -1,0 +1,11 @@
+# ~/.config/systemd/user/vigia-conexao.service
+[Unit]
+Description=Vigia de conexão — grava online/offline e acorda o agente
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/agente
+EnvironmentFile=%h/agente/.env
+ExecStart=%h/agente/bin/vigia-conexao
+MemoryMax=128M
+TimeoutStartSec=25s
