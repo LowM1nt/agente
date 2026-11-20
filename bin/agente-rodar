@@ -4,6 +4,7 @@
 #   --schema <schema.json>   a saída precisa ser um JSON válido nesse schema
 #   --excluir-modelo <m>     pula esse modelo na cadeia (o revisor nunca é o executor)
 #   --saida <arquivo>        grava a resposta (JSON se --schema) nesse arquivo
+#   --modelo <m> --harness <h>   um modelo só, sem cadeia (membros do comitê); sem fallback de perfil
 #
 # Único caminho para chamar um modelo. Lê o perfil ativo no modelos.yaml
 # (ou AGENTE_MODO), percorre a cadeia do papel com fallback e registra o uso.
@@ -12,10 +13,12 @@ set -uo pipefail
 . "$(dirname "$(readlink -f "$0")")/../lib/comum.sh"
 
 papel="${1:?uso: agente-rodar <papel> <arquivo-prompt>}"; arq_prompt="${2:?falta o arquivo de prompt}"; shift 2
-dir="$PWD"; schema=""; excluir=""; saida=""
+dir="$PWD"; schema=""; excluir=""; saida=""; modelo_fixo=""; harness_fixo=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --dir) dir="$2"; shift 2 ;;
+    --modelo) modelo_fixo="$2"; shift 2 ;;
+    --harness) harness_fixo="$2"; shift 2 ;;
     --schema) schema="$2"; shift 2 ;;
     --excluir-modelo) excluir="$2"; shift 2 ;;
     --saida) saida="$2"; shift 2 ;;
@@ -26,10 +29,15 @@ done
 export AGENTE_PAPEL="$papel"
 
 modo="${AGENTE_MODO:-$(modo_ativo)}"
-harness=$(yq -r ".perfis.$modo.harness" "$MODELOS")
-[ "$harness" != "null" ] || falha "perfil '$modo' não existe no modelos.yaml"
-mapfile -t cadeia < <(cadeia_papel "$papel" "$modo")
-[ "${#cadeia[@]}" -gt 0 ] && [ "${cadeia[0]}" != "null" ] || falha "papel '$papel' sem modelo no perfil '$modo'"
+if [ -n "$modelo_fixo" ]; then
+  # um modelo só (comitê): sem cadeia e sem troca automática de perfil
+  harness="${harness_fixo:-opencode}"; cadeia=("$modelo_fixo"); export AGENTE_MODO="${AGENTE_MODO:-fixo}"
+else
+  harness=$(yq -r ".perfis.$modo.harness" "$MODELOS")
+  [ "$harness" != "null" ] || falha "perfil '$modo' não existe no modelos.yaml"
+  mapfile -t cadeia < <(cadeia_papel "$papel" "$modo")
+  [ "${#cadeia[@]}" -gt 0 ] && [ "${cadeia[0]}" != "null" ] || falha "papel '$papel' sem modelo no perfil '$modo'"
+fi
 
 export GOOGLE_GENERATIVE_AI_API_KEY="${GEMINI_API_KEY:-}"
 export OPENCODE_CONFIG="$AGENTE_DIR/opencode.json"
@@ -45,8 +53,8 @@ classificar() {
 
 registrar_uso() { # modelo duracao entrada saida custo ok
   jq -cn --arg papel "$papel" --arg modo "$modo" --arg harness "$harness" --arg modelo "$1" \
-     --argjson dur "$2" --arg tin "$3" --arg tout "$4" --arg custo "$5" --arg ok "$6" \
-     '{ts: (now|todate), papel: $papel, modo: $modo, harness: $harness, modelo: $modelo, segundos: $dur,
+     --argjson dur "$2" --arg tin "$3" --arg tout "$4" --arg custo "$5" --arg ok "$6" --arg tarefa "${AGENTE_TAREFA:-}" \
+     '{ts: (now|todate), tarefa: (if $tarefa == "" then null else $tarefa end), papel: $papel, modo: $modo, harness: $harness, modelo: $modelo, segundos: $dur,
        tokens_entrada: ($tin|tonumber? // null), tokens_saida: ($tout|tonumber? // null),
        custo_usd: ($custo|tonumber? // null), ok: ($ok == "1")}' >> "$ESTADO_DIR/uso.jsonl"
 }

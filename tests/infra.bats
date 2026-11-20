@@ -79,6 +79,9 @@ load ajudante
   [ "$(sql_t "select count(*) from fila_saida where tipo='push'")" -ge 1 ]
   [ "$(sql_t "select payload->>'draft' from fila_saida where tipo='pr'")" = true ]
   grep -q 'P-999 · pr aberta' "$AGENTE_DIR/LESSONS.md"
+  # contrato com o painel: métricas da tarefa e foto da noite
+  [ "$(sql_t "select dados->>'resultado' || ' ' || (dados->>'requisicoes') from eventos where tipo='tarefa_metricas'")" = "pr_aberta 1" ]
+  [ "$(sql_t "select (dados ? 'fila_dificeis') and (dados ? 'tokens_entrada') from eventos where tipo='noite_resumo'")" = t ]
 }
 
 @test "Docker fora do ar nos portões não conta tentativa: a tarefa espera em 'portoes'" {

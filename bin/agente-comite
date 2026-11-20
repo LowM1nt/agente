@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# agente-comite [tarefa_id]: comitê grátis para a fila de difíceis (plano, seção 4.7).
+#   Rodada 1: cada membro (provedores diferentes) planeja sozinho.
+#   Rodada 2: o 1º membro sintetiza os planos (e as críticas, a partir do 2º ciclo).
+#   Rodada 3: os outros dois caçam lacunas. Sem lacuna "bloqueia" → plano limpo.
+#   Plano limpo: a tarefa volta para 'planejada' com as partes novas (origem: comite).
+#   Lacuna depois de 2 ciclos, ou membros insuficientes: fica na fila, com a lição.
+# Sem argumento, pega a tarefa mais antiga da fila. No máximo 1 por execução.
+set -uo pipefail
+. "$(dirname "$(readlink -f "$0")")/../lib/comum.sh"
+export AGENTE_PAPEL=comite
+BIN="$AGENTE_DIR/bin"; P="$AGENTE_DIR/prompts"; S="$AGENTE_DIR/schemas"
+
+id="${1:-$(sql -c "select id from tarefas where estado = 'na_fila_de_dificeis' order by atualizado_em limit 1")}"
+[ -z "$id" ] && { log "fila de difíceis vazia"; exit 0; }
+[ "$(tarefa_estado "$id")" = na_fila_de_dificeis ] || falha "tarefa $id não está na fila de difíceis"
+d="$ESTADO_DIR/tarefas/$id"; c="$d/comite"; rm -rf "$c"; mkdir -p "$c"
+item=$(tarefa_campo "$id" item_roadmap); repo=$(tarefa_campo "$id" repo)
+harness=$(yq -r '.comite.harness // "opencode"' "$MODELOS")
+mapfile -t membros < <(yq -r '.comite.membros[]' "$MODELOS")
+[ "${#membros[@]}" -ge 2 ] || falha "o comitê precisa de pelo menos 2 membros em modelos.yaml (comite.membros)"
+ciclos=$(yq -r '.comite.max_ciclos_critica // 2' "$MODELOS")
+base=$(yq -r ".projetos[] | select(.nome == \"$repo\") | .caminho" "$AGENTE_DIR/projetos.yaml" | sed "s#^~#$HOME#")
+
+contexto() {
+  echo "## Tarefa"; jq . "$d/plano.json"; echo
+  [ -f "$base/projeto.yaml" ] && { echo "## projeto.yaml"; cat "$base/projeto.yaml"; echo; }
+  echo "## Estrutura do repo (até 3 níveis)"
+  (cd "$base" && find . -maxdepth 3 -not -path '*/node_modules*' -not -path '*/.git*' -not -path '*/bin/*' -not -path '*/obj/*' | sort | head -150)
+}
+rodar() { # membro prompt schema saida
+  "$BIN/agente-rodar" comite "$2" --modelo "$1" --harness "$harness" --schema "$3" --saida "$4" --dir "$base" 2>>"$c/log"
+}
+
+evento comite_iniciado comite "$(jq -cn --arg i "$item" '{item:$i}')" "$id"
+
+# Rodada 1 — planos independentes
+validos=0
+for i in "${!membros[@]}"; do
+  { cat "$P/comite-plano.md"; echo; contexto; } > "$c/p1-$i.md"
+  rodar "${membros[$i]}" "$c/p1-$i.md" "$S/comite-plano.json" "$c/plano-$i.json" && validos=$((validos+1))
+done
+if [ "$validos" -lt 2 ]; then
+  sql -c "update tarefas set atualizado_em = now() where id = '$id'"
+  log "$item: só $validos plano(s) válido(s); fica na fila"; exit 0
+fi
+
+# Rodadas 2 e 3 — síntese e crítica, até $ciclos ciclos
+for ciclo in $(seq 1 "$ciclos"); do
+  { cat "$P/comite-sintese.md"; echo; contexto; echo
+    for f in "$c"/plano-*.json; do echo "## Plano $(basename "$f" .json)"; jq . "$f"; echo; done
+    [ -f "$c/criticas.md" ] && { echo "## Críticas da rodada anterior"; cat "$c/criticas.md"; }
+  } > "$c/p2.md"
+  rodar "${membros[0]}" "$c/p2.md" "$S/comite-plano.json" "$c/sintese.json" || { log "síntese falhou"; break; }
+  : > "$c/criticas.md"; bloqueios=0
+  for i in "${!membros[@]}"; do
+    [ "$i" -eq 0 ] && continue
+    { cat "$P/comite-critica.md"; echo; contexto; echo "## Plano sintetizado"; jq . "$c/sintese.json"; } > "$c/p3-$i.md"
+    rodar "${membros[$i]}" "$c/p3-$i.md" "$S/comite-critica.json" "$c/critica-$i.json" || continue
+    jq -r --arg m "${membros[$i]}" '.lacunas[] | "- [\(.gravidade)] (\($m)) \(.descricao)"' "$c/critica-$i.json" >> "$c/criticas.md"
+    bloqueios=$((bloqueios + $(jq '[.lacunas[] | select(.gravidade == "bloqueia")] | length' "$c/critica-$i.json")))
+  done
+  dificeis=$(jq '[.partes[] | select(.nivel == "dificil")] | length' "$c/sintese.json")
+  if [ "$bloqueios" -eq 0 ] && [ "$dificeis" -eq 0 ]; then
+    jq --slurpfile s "$c/sintese.json" '.partes = $s[0].partes | .testes_de_aceite = $s[0].testes_de_aceite
+        | .nivel = "padrao" | .origem = "comite" | .riscos = ($s[0].riscos // [])' "$d/plano.json" > "$d/plano.novo" \
+      && mv "$d/plano.novo" "$d/plano.json"
+    sql -c "update tarefas set nivel = 'padrao', tentativas = 0 where id = '$id'"
+    tarefa_mover "$id" planejada
+    evento comite_aprovou comite "$(jq -cn --arg i "$item" --argjson n "$(jq '.partes | length' "$d/plano.json")" --argjson c "$ciclo" '{item:$i, partes:$n, ciclos:$c}')" "$id"
+    avisar "🧠 Comitê grátis destravou **$item**: $(jq '.partes | length' "$d/plano.json") partes padrão em $ciclo ciclo(s). Entra na próxima noite, com revisão final por 2 modelos."
+    exit 0
+  fi
+  log "$item: ciclo $ciclo com $bloqueios lacuna(s) que bloqueiam e $dificeis parte(s) difícil(eis)"
+done
+
+sql -c "update tarefas set atualizado_em = now() where id = '$id'"
+printf '%s · %s · fila de difíceis · comitê não fechou o plano em %s ciclos · %s\n' "$(date +%F)" "$item" "$ciclos" \
+  "$(head -1 "$c/criticas.md" | sed 's/^- //' | cut -c1-160)" >> "$AGENTE_DIR/LESSONS.md"
+evento comite_sem_plano comite "$(jq -cn --arg i "$item" '{item:$i}')" "$id"
+exit 0

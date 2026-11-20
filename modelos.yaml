@@ -47,6 +47,16 @@ dificeis:
   sem_decomposicao: fila    # vai para a fila de difíceis; o roadmap segue
   saida_de_emergencia: { ativa: false }
 
+comite:                     # fila de difíceis: 3 provedores diferentes erram coisas diferentes (R$ 0)
+  harness: opencode
+  membros:                  # o 1º sintetiza; os outros criticam. Testados em 20/11/2026.
+    - "google/gemini-3.5-flash"
+    - "openrouter/nvidia/nemotron-3-ultra-550b-a55b:free"
+    - "openrouter/baidu/ernie-5.5-flash-preview:free"
+  max_ciclos_critica: 2
+  max_por_noite: 1          # de preferência no fim de semana
+  revisao_final_por: 2      # tarefa vinda do comitê: dois revisores diferentes
+
 fallback:
   quando: "2 falhas seguidas de limite, cota ou credencial"
   para: gratis              # a volta é manual: agente modo assinatura

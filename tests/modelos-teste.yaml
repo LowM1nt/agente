@@ -10,5 +10,9 @@ perfis:
     papeis: { planejador: g/plan, executor: g/exec, revisor: g/exec, redator: g/red }
     prs_por_noite: 0
     janela: "00:00-23:59"
+comite:
+  harness: claude-code
+  membros: [m-c1, m-c2, m-c3]
+  max_ciclos_critica: 2
 fallback:
   para: gratis

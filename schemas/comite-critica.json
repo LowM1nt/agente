@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Crítica de um membro do comitê sobre a síntese",
+  "type": "object",
+  "required": ["lacunas"],
+  "properties": {
+    "lacunas": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["gravidade", "descricao"],
+        "properties": {
+          "gravidade": { "enum": ["bloqueia", "melhora"] },
+          "descricao": { "type": "string", "minLength": 10 }
+        }
+      }
+    }
+  }
+}

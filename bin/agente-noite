@@ -43,6 +43,7 @@ reprovar() { # id motivo
   tarefa_mover "$1" reprovada
   evento portao_reprovado agente "$(jq -cn --arg m "$2" '{motivo:$m}')" "$1"
   licao "$item" reprovada "$2" "a revisão semanal transforma isto em regra"
+  metricas_tarefa "$1" reprovada
   log "$item reprovada: $2"
 }
 
@@ -65,6 +66,17 @@ commit_wt() { # wt mensagem
   git -C "$1" diff --cached --quiet && return 0
   git -C "$1" -c user.name="${AGENTE_GIT_NOME:-agente}" -c user.email="${AGENTE_GIT_EMAIL:-agente@localhost}" \
       commit -q -m "$2"
+}
+
+# Contrato com o painel (portal/docs/eventos.md): uma linha 'tarefa_metricas' por tarefa encerrada.
+metricas_tarefa() { # id resultado
+  local item perfil t; item=$(tarefa_campo "$1" item_roadmap); perfil=$(tarefa_campo "$1" perfil); t=$(tarefa_campo "$1" tentativas)
+  local m; m=$(jq -cs --arg id "$1" 'map(select(.tarefa == $id)) | {requisicoes: length,
+      tokens_entrada: (map(.tokens_entrada // 0) | add // 0), tokens_saida: (map(.tokens_saida // 0) | add // 0),
+      segundos_modelo: (map(.segundos) | add // 0), custo_usd: (map(.custo_usd // 0) | add // 0),
+      modelos: (map(.modelo) | unique)}' "$ESTADO_DIR/uso.jsonl" 2>/dev/null || echo '{}')
+  evento tarefa_metricas agente "$(jq -c --arg i "$item" --arg r "$2" --arg p "$perfil" --argjson t "${t:-0}" \
+      '. + {item: $i, resultado: $r, perfil: $p, tentativas: $t}' <<<"$m")" "$1"
 }
 
 rodar_testes() { # wt → 0 se todos passam; relatório em stdout
@@ -156,7 +168,20 @@ etapa_revisao() {
   [ $rc -eq 76 ] && { reprovar "$id" "não há revisor diferente do executor no perfil"; return 0; }
   [ $rc -eq 75 ] && { reprovar "$id" "cadeia de modelos esgotada na revisão"; return 0; }
   [ $rc -ne 0 ] && return 1
-  if jq -e '.aprovado and ([.achados[] | select(.severidade=="critico" or .severidade=="maior")] | length == 0)' "$d/veredito.json" >/dev/null; then
+  aprovou() { jq -e '.aprovado and ([.achados[] | select(.severidade=="critico" or .severidade=="maior")] | length == 0)' "$1" >/dev/null; }
+  if aprovou "$d/veredito.json" && jq -e '.origem == "comite"' "$d/plano.json" >/dev/null; then
+    # portão extra do comitê: segunda revisão por um modelo diferente do executor e do 1º revisor
+    rev1=$(cat "$ESTADO_DIR/ultimo-modelo-revisor"); rev2=""
+    for m in $(yq -r '.comite.membros[]' "$MODELOS"); do
+      [ "$m" != "$exec_modelo" ] && [ "$m" != "$rev1" ] && { rev2="$m"; break; }
+    done
+    if [ -z "$rev2" ] || ! "$BIN/agente-rodar" revisor "$p" --modelo "$rev2" --harness "$(yq -r '.comite.harness // "opencode"' "$MODELOS")" \
+         --dir "$wt" --schema "$SCHEMAS/veredito.json" --saida "$d/veredito2.json"; then
+      return 1                                    # sem 2º revisor agora: tenta de novo depois, sem contar tentativa
+    fi
+    if ! aprovou "$d/veredito2.json"; then cp "$d/veredito2.json" "$d/veredito.json"; fi
+  fi
+  if aprovou "$d/veredito.json"; then
     etapa_pr "$id"
   else
     jq -r '"Achados do revisor:\n" + ([.achados[] | "- [\(.severidade)] \(.arquivo // "-"): \(.problema) → \(.sugestao // "")"] | join("\n"))' "$d/veredito.json" > "$d/achados.md"
@@ -190,11 +215,13 @@ EOF
                        --arg c "$corpo" --arg id "$id" '{repo:$r, dir:$d, branch:$b, titulo:$t, corpo:$c, tarefa_id:$id, draft:true}')"
   tarefa_mover "$id" pr_aberta
   evento tarefa_concluida agente "$(jq -cn --arg i "$item" '{item:$i}')" "$id"
+  metricas_tarefa "$id" pr_aberta
   licao "$item" "pr aberta" "passou nos portões e na revisão ($(cat "$ESTADO_DIR/ultimo-modelo-executor") → $(cat "$ESTADO_DIR/ultimo-modelo-revisor"))" "-"
 }
 
 processar() { # id: avança a tarefa até um estado final, respeitando janela e kill switch
   local id="$1" e
+  export AGENTE_TAREFA="$id"            # cada chamada de modelo fica atribuída a esta tarefa (métricas)
   while pode_continuar; do
     e=$(tarefa_estado "$id")
     case "$e" in
@@ -243,6 +270,17 @@ resumo_da_manha() {
   quedas=$(sql -c "select count(*) from eventos where tipo='internet_caiu' and ts >= '$inicio'")
   minutos=$(sql -c "select coalesce(sum((dados->>'minutos_fora')::int),0) from eventos where tipo='internet_voltou' and ts >= '$inicio'")
   uso=$(jq -rs --arg d "$inicio" 'map(select(.ts >= $d)) | "\(length) chamadas, \((map(.tokens_entrada // 0)|add) // 0) tokens de entrada, \((map(.tokens_saida // 0)|add) // 0) de saída"' "$ESTADO_DIR/uso.jsonl" 2>/dev/null)
+  # foto do estado para o painel (contrato: portal/docs/eventos.md)
+  local foto; foto=$(sql -c "select json_build_object(
+      'prs', count(*) filter (where estado = 'pr_aberta' and atualizado_em >= '$inicio'),
+      'reprovadas', count(*) filter (where estado = 'reprovada' and atualizado_em >= '$inicio'),
+      'fila_dificeis', count(*) filter (where estado = 'na_fila_de_dificeis'),
+      'fallbacks', (select count(*) from eventos where tipo = 'fallback_acionado' and ts >= '$inicio'),
+      'quedas', $quedas, 'minutos_fora', $minutos, 'perfil', '$(modo_ativo)') from tarefas")
+  foto=$(jq -c --argjson u "$(jq -cs --arg d "$inicio" 'map(select(.ts >= $d)) | {requisicoes: length,
+      tokens_entrada: (map(.tokens_entrada // 0) | add // 0), tokens_saida: (map(.tokens_saida // 0) | add // 0)}' \
+      "$ESTADO_DIR/uso.jsonl" 2>/dev/null || echo '{}')" '. + $u' <<<"$foto")
+  evento noite_resumo agente "$foto"
   avisar "$(printf '🌙 **Resumo da noite** (perfil `%s`)\n%s\nInternet: %s queda(s), %s min fora.\nUso: %s.' \
      "$(modo_ativo)" "${linhas:-Nenhuma tarefa nesta noite.}" "$quedas" "$minutos" "${uso:-sem chamadas}")"
 }
@@ -278,10 +316,15 @@ if pode_continuar && [ "$feitas" -lt "$meta" ]; then
   done
 fi
 
-# 3. post (redator + revisor de post; só se houver entrega nova e a janela permitir)
+# 3. comitê grátis: 1 tarefa da fila de difíceis, no fim de semana (ou AGENTE_COMITE=1)
+if pode_continuar && { [ "$(date +%u)" -ge 6 ] || [ "${AGENTE_COMITE:-0}" = 1 ]; }; then
+  "$BIN/agente-comite" || log "comitê falhou"
+fi
+
+# 4. post (redator + revisor de post; só se houver entrega nova e a janela permitir)
 pode_continuar && { "$BIN/agente-post" >/dev/null || log "post não saiu nesta noite"; }
 
-# 4. retro
+# 5. retro
 guardar_memoria
 resumo_da_manha
 evento noite_encerrada agente '{}'
