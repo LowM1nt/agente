@@ -11,6 +11,8 @@ aceite** do plano abaixo. **Não implemente a funcionalidade.**
 3. Os testes precisam **falhar agora** e passar quando a funcionalidade existir. Teste
    comportamento visível (o que a pessoa vê, o que a API devolve), não detalhes internos.
 4. Não altere testes existentes, configuração de lint, tsconfig ou CI.
+5. Siga as decisões de teste do repo (`docs/decisoes.md`), por exemplo: banco só via Testcontainers,
+   nunca `127.0.0.1:5432`.
 5. Não rode `git push`, `git merge`, `curl` nem instale pacotes novos. Não faça commit: o script faz.
 6. Pode rodar os testes para confirmar que falham pelo motivo certo (falta a funcionalidade,
    não erro de sintaxe ou import quebrado de outra coisa).

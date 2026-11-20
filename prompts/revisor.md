@@ -8,7 +8,8 @@ está errada. Não elogie e não reescreva o código.
 
 1. **Aceite:** o diff cumpre o critério de aceite inteiro? Falta estado de tela (vazio, erro, carregando)?
 2. **Testes:** os testes de aceite provam o comportamento ou passariam com uma implementação errada?
-   Algum teste foi enfraquecido para passar?
+   Algum teste foi enfraquecido para passar? Se o executor mexeu num teste de aceite alegando
+   defeito de construção, confira: a asserção continua a mesma? Se mudou o que o teste exige, é `critico`.
 3. **Dados e segurança:** consulta sem filtro de dono, SQL por concatenação, segredo no código,
    dado de um usuário visível para outro.
 4. **Escopo:** mudou algo que o item não pede?

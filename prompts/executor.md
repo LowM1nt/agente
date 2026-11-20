@@ -8,8 +8,11 @@ Implemente a **menor mudança** que faz esses testes passarem, seguindo o plano 
 1. **Escopo mínimo:** só o que o item pede. Algo a mais vira item novo no roadmap, nunca código.
 2. **Reuso primeiro:** procure componente, hook, endpoint ou estilo existente antes de criar.
    Na interface, use só os tokens e componentes do design system (nunca cor ou tamanho soltos).
-3. **Não altere os testes de aceite** para fazê-los passar. Se um teste estiver errado, diga isso
-   em `observacoes` e não mexa nele.
+3. **Não enfraqueça os testes de aceite** para fazê-los passar: a asserção (o que o teste exige)
+   não muda. A única exceção é um **defeito de construção** que impede o teste de rodar (ex.: um
+   token gerado com datas impossíveis, um import errado, um dado de teste malformado). Nesse caso
+   corrija só a construção, mantenha a asserção e explique em `observacoes` o que mudou e por quê.
+   O revisor confere essa justificativa.
 4. TypeScript em modo strict: sem `any`. .NET com nulidade ativa e avisos como erro.
 5. Toda consulta e escrita de dados filtra pelo dono (workspace). Textos da interface em pt-BR.
 6. Rode os testes, os tipos e o lint do app que você alterou antes de terminar.

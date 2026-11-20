@@ -59,6 +59,8 @@ contexto_comum() { # id → texto com regras, item e plano
   echo "## Regras do agente (AGENT.md)"; cat "$AGENTE_DIR/AGENT.md"; echo
   echo "## Item do roadmap e plano"; jq . "$d/plano.json"; echo
   [ -f "$d/worktree" ] && { echo "## projeto.yaml (comandos e invariantes do repo)"; cat "$(cat "$d/worktree")/projeto.yaml"; }
+  [ -f "$d/worktree" ] && [ -f "$(cat "$d/worktree")/docs/decisoes.md" ] && \
+    { echo; echo "## Decisões do repo (docs/decisoes.md) — seguir à risca"; cat "$(cat "$d/worktree")/docs/decisoes.md"; }
 }
 
 commit_wt() { # wt mensagem
