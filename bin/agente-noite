@@ -245,7 +245,9 @@ planejar() { # quantas
   ja=$(sql -c "select string_agg(item_roadmap, ', ') from tarefas")
   { cat "$PROMPTS/planejador.md"; echo
     echo "## Quantidade máxima de tarefas nesta noite: $quantas"
-    echo "## Itens que NÃO podem ser escolhidos (já existem): ${ja:-nenhum}"; echo
+    echo "## Itens que NÃO podem ser escolhidos (já existem): ${ja:-nenhum}"
+    echo "Se o próximo item da ordem estiver nessa lista (ex.: na fila de difíceis), pule para o próximo item que não dependa dele."; echo
+    [ -n "${AGENTE_ITENS:-}" ] && { echo "## Pedido do dono: escolha exatamente estes itens, nesta ordem: $AGENTE_ITENS"; echo; }
     echo "## Regras do agente (AGENT.md)"; cat "$AGENTE_DIR/AGENT.md"; echo
     echo "## Lições recentes"; tail -30 "$AGENTE_DIR/LESSONS.md"; echo
     for nome in $(yq -r '.projetos[].nome' "$PROJETOS"); do
@@ -257,6 +259,10 @@ planejar() { # quantas
   "$BIN/agente-rodar" planejador "$p" --dir "$AGENTE_DIR" --schema "$SCHEMAS/plano.json" --saida "$saida" || return 1
   jq -c ".tarefas[:$quantas][]" "$saida" | while read -r t; do
     repo=$(jq -r .repo <<<"$t"); item=$(jq -r .item_id <<<"$t"); nivel=$(jq -r .nivel <<<"$t")
+    if [ -n "$(sql -c "select 1 from tarefas where item_roadmap = '$(tr -cd 'A-Z0-9-' <<<"$item")'")" ]; then
+      log "planejador escolheu $item, que já existe; ignorado"
+      evento plano_repetido agente "$(jq -cn --arg i "$item" '{item:$i}')"; continue
+    fi
     [ -z "$(projeto_campo "$repo" caminho)" ] && { log "planejador escolheu repo desconhecido: $repo"; continue; }
     estado=planejada
     jq -e '.nivel == "dificil" and (.partes | all(.nivel == "dificil"))' <<<"$t" >/dev/null && estado=na_fila_de_dificeis
