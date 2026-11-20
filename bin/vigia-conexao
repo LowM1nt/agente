@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# vigia-conexao            testa a internet, grava o estado e registra quedas/voltas (timer, a cada 30 s)
+# vigia-conexao --checar   só responde: saída 0 online, 1 offline (também grava o estado)
+# vigia-conexao --esperar  dorme até a internet voltar (30 s → 5 min, sem martelar)
+set -uo pipefail
+. "$(dirname "$(readlink -f "$0")")/../lib/comum.sh"
+export AGENTE_PAPEL=vigia
+
+URL_TESTE="${AGENTE_URL_TESTE:-https://www.gstatic.com/generate_204}"
+HOST_TESTE="${AGENTE_HOST_TESTE:-github.com}"
+
+testar() {
+  getent hosts "$HOST_TESTE" >/dev/null 2>&1 || return 1
+  local c; c=$(curl -s -o /dev/null -m 8 -w '%{http_code}' "$URL_TESTE") || return 1
+  [[ "$c" =~ ^(2|3) ]]
+}
+
+gravar() { # online(t/f)
+  local antes; antes=$(sql -c "select online from conexao where id = 1")
+  if [ "$antes" != "$1" ]; then
+    sql -c "update conexao set online = '$1', desde = now() where id = 1"
+    if [ "$1" = t ]; then
+      fora=$(sql -c "select round(extract(epoch from now() - coalesce((select ts from eventos where tipo = 'internet_caiu' order by id desc limit 1), now())) / 60)")
+      evento internet_voltou vigia "{\"minutos_fora\": ${fora:-0}}"
+      sql -c "update tarefas set estado = estado_antes_da_pausa, estado_antes_da_pausa = null, atualizado_em = now()
+              where estado = 'pausada_offline' and estado_antes_da_pausa is not null"
+    else
+      evento internet_caiu vigia '{}'
+    fi
+  fi
+}
+
+case "${1:-}" in
+  --checar)
+    if testar; then gravar t; exit 0; else gravar f; exit 1; fi ;;
+  --esperar)
+    espera=30
+    until testar; do
+      gravar f
+      log "offline; nova tentativa em ${espera}s"
+      sleep "$espera"; espera=$(( espera * 2 > 300 ? 300 : espera * 2 ))
+    done
+    gravar t ;;
+  "")
+    if testar; then gravar t; else gravar f; fi ;;
+  *) echo "uso: vigia-conexao [--checar | --esperar]" >&2; exit 2 ;;
+esac

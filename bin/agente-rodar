@@ -1,0 +1,133 @@
+#!/usr/bin/env bash
+# agente-rodar <papel> <arquivo-prompt> [opções]
+#   --dir <pasta>            onde o harness trabalha (worktree); padrão: pasta atual
+#   --schema <schema.json>   a saída precisa ser um JSON válido nesse schema
+#   --excluir-modelo <m>     pula esse modelo na cadeia (o revisor nunca é o executor)
+#   --saida <arquivo>        grava a resposta (JSON se --schema) nesse arquivo
+#
+# Único caminho para chamar um modelo. Lê o perfil ativo no modelos.yaml
+# (ou AGENTE_MODO), percorre a cadeia do papel com fallback e registra o uso.
+# Saída 0: ok · 75: cadeia esgotada · 76: nenhum modelo elegível · 77: credencial
+set -uo pipefail
+. "$(dirname "$(readlink -f "$0")")/../lib/comum.sh"
+
+papel="${1:?uso: agente-rodar <papel> <arquivo-prompt>}"; arq_prompt="${2:?falta o arquivo de prompt}"; shift 2
+dir="$PWD"; schema=""; excluir=""; saida=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --dir) dir="$2"; shift 2 ;;
+    --schema) schema="$2"; shift 2 ;;
+    --excluir-modelo) excluir="$2"; shift 2 ;;
+    --saida) saida="$2"; shift 2 ;;
+    *) falha "opção desconhecida: $1" ;;
+  esac
+done
+[ -f "$arq_prompt" ] || falha "prompt não encontrado: $arq_prompt"
+export AGENTE_PAPEL="$papel"
+
+modo="${AGENTE_MODO:-$(modo_ativo)}"
+harness=$(yq -r ".perfis.$modo.harness" "$MODELOS")
+[ "$harness" != "null" ] || falha "perfil '$modo' não existe no modelos.yaml"
+mapfile -t cadeia < <(cadeia_papel "$papel" "$modo")
+[ "${#cadeia[@]}" -gt 0 ] && [ "${cadeia[0]}" != "null" ] || falha "papel '$papel' sem modelo no perfil '$modo'"
+
+export GOOGLE_GENERATIVE_AI_API_KEY="${GEMINI_API_KEY:-}"
+export OPENCODE_CONFIG="$AGENTE_DIR/opencode.json"
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+contador="$ESTADO_DIR/falhas-limite"
+
+# classifica o erro de uma tentativa: limite | credencial | outro
+classificar() {
+  if grep -qiE '429|rate.?limit|quota|too many requests|resource.?exhausted|usage limit|limit reached' "$1"; then echo limite
+  elif grep -qiE '401|403|unauthori[sz]ed|invalid.*(api.?key|token)|authentication|not logged in|please run /login' "$1"; then echo credencial
+  else echo outro; fi
+}
+
+registrar_uso() { # modelo duracao entrada saida custo ok
+  jq -cn --arg papel "$papel" --arg modo "$modo" --arg harness "$harness" --arg modelo "$1" \
+     --argjson dur "$2" --arg tin "$3" --arg tout "$4" --arg custo "$5" --arg ok "$6" \
+     '{ts: (now|todate), papel: $papel, modo: $modo, harness: $harness, modelo: $modelo, segundos: $dur,
+       tokens_entrada: ($tin|tonumber? // null), tokens_saida: ($tout|tonumber? // null),
+       custo_usd: ($custo|tonumber? // null), ok: ($ok == "1")}' >> "$ESTADO_DIR/uso.jsonl"
+}
+
+ferramentas_claude() {
+  case "$papel" in
+    executor) echo "--permission-mode acceptEdits --allowedTools Read Edit Write Glob Grep Bash" ;;
+    *)        echo "--permission-mode default --allowedTools Read Glob Grep" ;;
+  esac
+}
+
+chamar() { # modelo -> grava texto em $tmp/texto, stderr em $tmp/err
+  local m="$1"
+  case "$harness" in
+    claude-code|hermes-claude-code)
+      # shellcheck disable=SC2046
+      ( cd "$dir" && timeout 45m claude -p --model "$m" --output-format json $(ferramentas_claude) \
+          --disallowedTools "Bash(git push:*)" "Bash(git merge:*)" "Bash(git reset --hard:*)" "Bash(rm -rf:*)" \
+                            "Bash(curl:*)" "Bash(wget:*)" "Bash(gh:*)" WebFetch WebSearch \
+          < "$arq_prompt" > "$tmp/bruto" 2> "$tmp/err" ) || return 1
+      jq -e '.is_error != true' "$tmp/bruto" >/dev/null 2>&1 || { cat "$tmp/bruto" >> "$tmp/err"; return 1; }
+      jq -r '.result // ""' "$tmp/bruto" > "$tmp/texto"
+      uso_in=$(jq -r '(.usage.input_tokens // 0) + (.usage.cache_read_input_tokens // 0) + (.usage.cache_creation_input_tokens // 0)' "$tmp/bruto")
+      uso_out=$(jq -r '.usage.output_tokens // ""' "$tmp/bruto"); uso_custo=$(jq -r '.total_cost_usd // ""' "$tmp/bruto") ;;
+    opencode)
+      local mem=(); command -v systemd-run >/dev/null && systemctl --user is-system-running >/dev/null 2>&1 \
+        && mem=(systemd-run --user --scope --quiet -p MemoryMax=2G)
+      "${mem[@]}" timeout 45m opencode run -m "$m" --format json --dir "$dir" "$(cat "$arq_prompt")" \
+          < /dev/null > "$tmp/bruto" 2> "$tmp/err" || return 1
+      grep -q '"type":"error"' "$tmp/bruto" && { grep '"type":"error"' "$tmp/bruto" >> "$tmp/err"; return 1; }
+      jq -rs '[.[] | select(.type=="text") | .part.text] | join("")' "$tmp/bruto" > "$tmp/texto" 2>/dev/null || return 1
+      uso_in=$(jq -rs '[.[] | .part.tokens.input? // empty] | add // ""' "$tmp/bruto" 2>/dev/null)
+      uso_out=$(jq -rs '[.[] | .part.tokens.output? // empty] | add // ""' "$tmp/bruto" 2>/dev/null)
+      uso_custo=$(jq -rs '[.[] | .part.cost? // empty] | add // ""' "$tmp/bruto" 2>/dev/null) ;;
+    *) falha "harness desconhecido: $harness" ;;
+  esac
+  [ -s "$tmp/texto" ] || { echo "resposta vazia" >> "$tmp/err"; return 1; }
+}
+
+elegiveis=0
+for modelo in "${cadeia[@]}"; do
+  [ -n "$excluir" ] && [ "$modelo" = "$excluir" ] && { log "pulando $modelo (é o mesmo do executor)"; continue; }
+  elegiveis=$((elegiveis+1))
+  while :; do
+    "$AGENTE_DIR/bin/vigia-conexao" --esperar
+    uso_in=""; uso_out=""; uso_custo=""; t0=$(date +%s)
+    if chamar "$modelo"; then
+      if [ -n "$schema" ]; then
+        if ! extrair_json < "$tmp/texto" > "$tmp/json" || ! validar_schema "$schema" "$tmp/json"; then
+          registrar_uso "$modelo" $(( $(date +%s)-t0 )) "$uso_in" "$uso_out" "$uso_custo" 0
+          log "saída de $modelo fora do schema; tentando o próximo"; break
+        fi
+        cp "$tmp/json" "$tmp/final"
+      else cp "$tmp/texto" "$tmp/final"; fi
+      registrar_uso "$modelo" $(( $(date +%s)-t0 )) "$uso_in" "$uso_out" "$uso_custo" 1
+      echo 0 > "$contador"
+      echo "$modelo" > "$ESTADO_DIR/ultimo-modelo-$papel"
+      if [ -n "$saida" ]; then cp "$tmp/final" "$saida"; else cat "$tmp/final"; fi
+      exit 0
+    fi
+    registrar_uso "$modelo" $(( $(date +%s)-t0 )) "$uso_in" "$uso_out" "$uso_custo" 0
+    # Queda de internet não é falha: espera e repete o MESMO modelo.
+    if ! "$AGENTE_DIR/bin/vigia-conexao" --checar; then log "internet caiu durante $modelo; aguardando para repetir"; continue; fi
+    tipo=$(classificar "$tmp/err")
+    log "falhou: $modelo ($tipo): $(tail -c 300 "$tmp/err" | tr '\n' ' ')"
+    if [ "$tipo" = credencial ]; then
+      evento credencial_falhou agente "$(jq -cn --arg m "$modelo" --arg p "$modo" '{modelo:$m, perfil:$p}')"
+    fi
+    if [ "$tipo" = limite ] || [ "$tipo" = credencial ]; then
+      n=$(( $(cat "$contador" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$contador"
+      fb=$(yq -r '.fallback.para // "gratis"' "$MODELOS")
+      if [ "$n" -ge 2 ] && [ "$modo" != "$fb" ] && [ -z "${AGENTE_MODO:-}" ]; then
+        yq -i ".modo = \"$fb\"" "$MODELOS"; echo 0 > "$contador"
+        evento fallback_acionado agente "$(jq -cn --arg de "$modo" --arg para "$fb" --arg m "$modelo" '{de:$de, para:$para, modelo:$m}')"
+        avisar "⚠️ Fallback: 2 falhas seguidas de limite/credencial no perfil \`$modo\` ($modelo). Troquei para \`$fb\`. A volta é manual: \`agente modo $modo\`."
+        exec "$0" "$papel" "$arq_prompt" --dir "$dir" ${schema:+--schema "$schema"} ${excluir:+--excluir-modelo "$excluir"} ${saida:+--saida "$saida"}
+      fi
+    fi
+    break
+  done
+done
+[ "$elegiveis" -eq 0 ] && { log "nenhum modelo elegível para $papel (revisor igual ao executor?)"; exit 76; }
+log "cadeia de $papel esgotada no perfil $modo"
+exit 75
