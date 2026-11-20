@@ -29,3 +29,4 @@ Formato:
 2026-11-20 · portal · visão geral do painel lê os dados reais pelo contrato (com teste de contrato) e segue o layout da prévia do design system · React, Supabase · CI 7/7 · autor: agente · https://github.com/LowM1nt/portal/pull/32
 2026-11-20 · portal · login centralizado num cartão no painel e no web · React · CI 7/7 · autor: agente · https://github.com/LowM1nt/portal/pull/34
 2026-11-20 · portal · painel mostra o perfil de modelos ativo e troca de perfil com confirmação · React, Supabase · CI 7/7 · autor: agente · https://github.com/LowM1nt/portal/pull/35
+2026-11-20 · portal · acabamento do painel fiel à prévia (PRs com merge, gasto em R$, tarefas com título) · React · CI 7/7 · autor: agente (teste completado por mim) · https://github.com/LowM1nt/portal/pull/36
