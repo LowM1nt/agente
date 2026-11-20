@@ -27,3 +27,4 @@ Queda de internet não é lição: é só um evento.
 2026-11-20 · P-004 · reprovada · testes não passaram depois da implementação · a revisão semanal transforma isto em regra
 2026-11-20 · P-004 · reprovada · testes não passaram depois da implementação · a revisão semanal transforma isto em regra
 2026-11-20 · P-004 · pr aberta · passou nos portões e na revisão (sonnet → opus) · -
+2026-11-20 · P-014 · pr aberta · passou nos portões e na revisão (sonnet → opus) · -
