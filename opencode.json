@@ -1,0 +1,22 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "autoupdate": false,
+  "share": "disabled",
+  "permission": {
+    "edit": "allow",
+    "webfetch": "deny",
+    "external_directory": "deny",
+    "bash": {
+      "*": "allow",
+      "git push*": "deny",
+      "git merge*": "deny",
+      "git reset --hard*": "deny",
+      "git remote*": "deny",
+      "gh *": "deny",
+      "rm -rf*": "deny",
+      "curl*": "deny",
+      "wget*": "deny",
+      "sudo*": "deny"
+    }
+  }
+}

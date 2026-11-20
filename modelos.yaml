@@ -1,0 +1,53 @@
+# modelos.yaml — o switch. Nenhum script cita um modelo: eles pedem um PAPEL,
+# e o perfil ativo diz quem atende. Troque com: agente modo <perfil>
+# Modelos conferidos em 20/11/2026 com chamadas reais (`opencode models` + teste).
+# Os nomes mudam rápido: `agente testar gratis` roda todo domingo e avisa se algo quebrou.
+modo: assinatura            # assinatura | gratis | barato | qualidade
+
+perfis:
+  assinatura:               # assinatura PESSOAL do Claude, só pelo binário oficial `claude -p`
+    harness: claude-code    # P1 resolvida: sem plugin de terceiros; o agente chama o CLI oficial
+    papeis: { planejador: sonnet, executor: sonnet, revisor: opus, redator: haiku }
+    prs_por_noite: 2        # uso moderado, sem paralelismo
+    janela: "01:00-05:00"
+
+  gratis:                   # R$ 0. Gemini grátis TREINA com os dados: só código público.
+    harness: opencode
+    papeis:
+      planejador: ["google/gemini-3.5-flash", "openrouter/nvidia/nemotron-3-ultra-550b-a55b:free"]
+      executor:   ["google/gemini-3.5-flash", "openrouter/nvidia/nemotron-3-ultra-550b-a55b:free"]
+      revisor:    ["openrouter/nvidia/nemotron-3-ultra-550b-a55b:free", "google/gemini-3.5-flash"]
+      redator:    ["openrouter/nvidia/nemotron-3-ultra-550b-a55b:free", "google/gemini-3.5-flash"]
+    # Fora em 20/11/2026: gemini-3.8-flash (timeout), groq/gpt-oss-120b (8K tokens/min não cabe o
+    # prompt do OpenCode), gemma-4-31b-it:free (erro), openrouter gpt-oss-120b:free e
+    # qwen3-coder:free (descontinuados).
+    prs_por_noite: 1
+    janela: "01:00-05:00"
+
+  barato:                   # ~US$ 3–5/mês — precisa de DEEPSEEK_API_KEY (vazia hoje)
+    harness: opencode
+    papeis:
+      planejador: "deepseek/deepseek-v4.1-flash"
+      executor:   ["deepseek/deepseek-v4.1-flash"]
+      revisor:    ["google/gemini-3.5-flash", "openrouter/nvidia/nemotron-3-ultra-550b-a55b:free"]
+      redator:    "deepseek/deepseek-v4.1-flash"
+    prs_por_noite: 2
+    janela: "01:00-03:00"   # fora do pico do DeepSeek
+    teto_gasto_mes_usd: 5
+
+  qualidade:                # ~US$ 17–20/mês — precisa de ANTHROPIC_API_KEY (vazia hoje)
+    harness: claude-code
+    papeis: { planejador: claude-sonnet-5-5, executor: claude-haiku-5-5, revisor: claude-sonnet-5-5, redator: claude-haiku-5-5 }
+    prs_por_noite: 2
+    janela: "01:00-05:00"
+    teto_gasto_mes_usd: 20
+
+dificeis:
+  decompor_ate: padrao
+  sem_decomposicao: fila    # vai para a fila de difíceis; o roadmap segue
+  saida_de_emergencia: { ativa: false }
+
+fallback:
+  quando: "2 falhas seguidas de limite, cota ou credencial"
+  para: gratis              # a volta é manual: agente modo assinatura
+  retry_infinito: false

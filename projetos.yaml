@@ -1,0 +1,7 @@
+# Repos em que o agente trabalha. O planejador só escolhe itens dos ROADMAP.md destes repos.
+# caminho: clone local (base dos worktrees em ~/trabalho/<nome>/<item>)
+# remoto: owner/repo no GitHub, onde a fila de saída abre a PR
+projetos:
+  - nome: portal
+    caminho: ~/portal
+    remoto: LowM1nt/portal
