@@ -262,7 +262,7 @@ for id in $(sql -c "select id from tarefas where estado in ('planejada','testes_
 done
 
 # 2. planejar e executar tarefas novas, uma por vez
-meta=$(perfil_campo prs_por_noite)
+meta=${AGENTE_PRS:-$(perfil_campo prs_por_noite)}   # AGENTE_PRS=1 agente noite → só uma tarefa
 feitas=$(sql -c "select count(*) from tarefas where estado = 'pr_aberta' and atualizado_em >= '$inicio'")
 if pode_continuar && [ "$feitas" -lt "$meta" ]; then
   planejar $((meta - feitas)) || log "planejamento falhou"
