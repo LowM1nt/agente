@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Veredito do revisor",
+  "type": "object",
+  "required": ["aprovado", "resumo", "achados"],
+  "additionalProperties": false,
+  "properties": {
+    "aprovado": { "type": "boolean" },
+    "resumo": { "type": "string", "minLength": 5, "maxLength": 1500 },
+    "achados": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["severidade", "problema"],
+        "additionalProperties": false,
+        "properties": {
+          "severidade": { "enum": ["critico", "maior", "menor"] },
+          "arquivo": { "type": "string" },
+          "problema": { "type": "string", "minLength": 5 },
+          "sugestao": { "type": "string" }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Teste de saúde de um perfil",
+  "type": "object",
+  "required": ["ok"],
+  "properties": { "ok": { "const": true } }
+}

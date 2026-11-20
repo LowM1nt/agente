@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Plano da noite (saída do planejador)",
+  "type": "object",
+  "required": ["tarefas"],
+  "additionalProperties": false,
+  "properties": {
+    "tarefas": {
+      "type": "array",
+      "maxItems": 5,
+      "items": {
+        "type": "object",
+        "required": ["item_id", "titulo", "repo", "nivel", "partes", "testes_de_aceite", "aceite"],
+        "additionalProperties": false,
+        "properties": {
+          "item_id": { "type": "string", "pattern": "^[A-Z]+-[0-9]{3}$" },
+          "titulo": { "type": "string", "minLength": 3, "maxLength": 120 },
+          "repo": { "type": "string", "minLength": 1 },
+          "nivel": { "enum": ["barato", "padrao", "dificil"] },
+          "partes": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": ["descricao", "arquivos", "nivel"],
+              "additionalProperties": false,
+              "properties": {
+                "descricao": { "type": "string", "minLength": 5 },
+                "arquivos": { "type": "array", "items": { "type": "string" } },
+                "nivel": { "enum": ["barato", "padrao", "dificil"] }
+              }
+            }
+          },
+          "testes_de_aceite": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 5 } },
+          "aceite": { "type": "string", "minLength": 10 }
+        }
+      }
+    }
+  }
+}

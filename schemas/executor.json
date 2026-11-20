@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Relatório do executor",
+  "type": "object",
+  "required": ["resumo", "arquivos"],
+  "properties": {
+    "resumo": { "type": "string", "minLength": 10, "maxLength": 2000 },
+    "arquivos": { "type": "array", "items": { "type": "string" } },
+    "observacoes": { "type": "string" }
+  }
+}
