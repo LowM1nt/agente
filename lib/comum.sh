@@ -12,6 +12,7 @@ if [ -z "${_AGENTE_ENV_CARREGADO:-}" ] && [ -f "$AGENTE_DIR/.env" ]; then
   set -a; . <(tr -d '\r' < "$AGENTE_DIR/.env"); set +a
   export _AGENTE_ENV_CARREGADO=1
 fi
+export GIT_TERMINAL_PROMPT=0          # git nunca pede senha: sem token, falha (e a fila tenta depois)
 export PGHOST="${PGHOST:-127.0.0.1}" PGPORT="${PGPORT:-5432}" PGUSER="${PGUSER:-agente}" PGDATABASE="${PGDATABASE:-agente}"
 case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$PATH:$HOME/.local/bin" ;; esac
 if [ -s "$HOME/.nvm/nvm.sh" ] && ! command -v node >/dev/null 2>&1; then
