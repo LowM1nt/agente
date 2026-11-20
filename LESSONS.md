@@ -25,3 +25,4 @@ Queda de internet não é lição: é só um evento.
 2026-11-20 · P-004 · fila de difíceis · comitê não fechou o plano em 2 ciclos · [bloqueia] (openrouter/nvidia/nemotron-3-ultra-550b-a55b:free) Seis decisões de produto críticas estão marcadas como 'pendentes' nos riscos (provedor de auth
 2026-11-20 · P-004 · fila de difíceis · comitê não fechou o plano em 2 ciclos · 
 2026-11-20 · P-004 · reprovada · testes não passaram depois da implementação · a revisão semanal transforma isto em regra
+2026-11-20 · P-004 · reprovada · testes não passaram depois da implementação · a revisão semanal transforma isto em regra
