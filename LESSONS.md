@@ -32,3 +32,6 @@ Queda de internet não é lição: é só um evento.
 2026-11-20 · P-006 · pr aberta · passou nos portões e na revisão (sonnet → opus) · -
 2026-11-20 · P-007 · pr aberta · passou nos portões e na revisão (sonnet → opus) · -
 2026-11-20 · P-015 · pr aberta · passou nos portões e na revisão (sonnet → opus) · -
+2026-11-20 · P-016 · pr aberta · passou nos portões e na revisão (sonnet → opus) · -
+2026-11-20 · P-017 · pr aberta · passou nos portões e na revisão (sonnet → opus) · -
+2026-11-20 · P-018 · reprovada · revisor reprovou: A implementação cobre o aceite: cartões, R$, unidades, tabela por item com selos e título. A barra lateral já era sticky com 100dvh em components.css. Um teste de aceite não prova a regra do per · a revisão semanal transforma isto em regra
