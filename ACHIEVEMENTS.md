@@ -26,3 +26,4 @@ Formato:
 2026-11-20 · portal · modelo de dados de repositórios, deploys e PRs com isolamento por workspace e migrations testadas do zero · .NET 8, EF Core, Testcontainers · CI 7/7, aprovada de primeira · autor: agente · https://github.com/LowM1nt/portal/pull/20
 2026-11-20 · portal · API de deploys: criar, listar por semana, editar e cancelar, isolada por workspace · .NET 8, EF Core · CI 7/7, aprovada de primeira · autor: agente · https://github.com/LowM1nt/portal/pull/21
 2026-11-20 · portal · tela do calendário mostra os deploys da semana, navega entre semanas e vira lista no celular · React · CI 7/7 · autor: agente · https://github.com/LowM1nt/portal/pull/22
+2026-11-20 · portal · visão geral do painel lê os dados reais pelo contrato (com teste de contrato) e segue o layout da prévia do design system · React, Supabase · CI 7/7 · autor: agente · https://github.com/LowM1nt/portal/pull/32
