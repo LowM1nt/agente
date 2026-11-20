@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# opencode falso: mesmo roteiro do claude falso, no formato de eventos JSON do `opencode run --format json`
+modelo=""; while [ $# -gt 0 ]; do case "$1" in -m) modelo="$2"; shift ;; esac; shift; done
+echo "$modelo" >> "$FALSOS_ROTEIRO/chamadas"
+r=$(cat "$FALSOS_ROTEIRO/${modelo//\//_}" 2>/dev/null || echo erro)
+case "$r" in
+  ok:*) jq -cn --arg t "${r#ok:}" '{type:"text", part:{text:$t}}'
+        jq -cn '{type:"step_finish", part:{tokens:{input:50, output:10}, cost:0}}' ;;
+  limite) jq -cn '{type:"error", error:{message:"429 Too Many Requests: quota exceeded"}}'; exit 0 ;;
+  *) echo "falhou" >&2; exit 1 ;;
+esac

@@ -1,0 +1,14 @@
+modo: assinatura
+perfis:
+  assinatura:
+    harness: claude-code
+    papeis: { planejador: m-plan, executor: [m-exec, m-exec2], revisor: [m-exec, m-rev], redator: m-red }
+    prs_por_noite: 0
+    janela: "00:00-23:59"
+  gratis:
+    harness: opencode
+    papeis: { planejador: g/plan, executor: g/exec, revisor: g/exec, redator: g/red }
+    prs_por_noite: 0
+    janela: "00:00-23:59"
+fallback:
+  para: gratis

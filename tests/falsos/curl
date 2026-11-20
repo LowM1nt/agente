@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# curl falso: offline se $FALSOS_ROTEIRO/offline existir; webhook do Discord grava o corpo e devolve 204
+# (ou o código em $FALSOS_ROTEIRO/discord-http).
+[ -f "$FALSOS_ROTEIRO/offline" ] && exit 7
+corpo=""; url=""
+while [ $# -gt 0 ]; do
+  case "$1" in -d) corpo="$2"; shift ;; -o|-w|-m|-H) shift ;; http*) url="$1" ;; esac; shift
+done
+case "$url" in
+  *discord*) echo "$corpo" >> "$FALSOS_ROTEIRO/discord-enviados"; printf '%s' "$(cat "$FALSOS_ROTEIRO/discord-http" 2>/dev/null || echo 204)" ;;
+  *) printf '204' ;;
+esac

@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# gh falso: os testes nunca tocam no GitHub
+echo "$*" >> "$FALSOS_ROTEIRO/gh-chamadas"
+exit 1

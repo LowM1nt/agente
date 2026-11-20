@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# claude falso: lê o roteiro do modelo pedido em $FALSOS_ROTEIRO/<modelo>
+#   ok:<texto>   responde <texto>   · limite   erro 429   · credencial   erro 401   · erro   falha genérica
+modelo=""; while [ $# -gt 0 ]; do [ "$1" = --model ] && modelo="$2"; shift; done
+cat > /dev/null
+echo "$modelo" >> "$FALSOS_ROTEIRO/chamadas"
+r=$(cat "$FALSOS_ROTEIRO/$modelo" 2>/dev/null || echo erro)
+case "$r" in
+  ok:*) jq -cn --arg t "${r#ok:}" '{type:"result", is_error:false, result:$t, total_cost_usd:0.01, usage:{input_tokens:100, output_tokens:20}}' ;;
+  limite) echo "API Error: 429 rate limit exceeded" >&2; exit 1 ;;
+  credencial) echo "Invalid API key · Please run /login" >&2; exit 1 ;;
+  *) echo "erro qualquer" >&2; exit 1 ;;
+esac
