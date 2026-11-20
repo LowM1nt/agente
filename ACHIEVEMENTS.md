@@ -22,3 +22,4 @@ Formato:
 2026-11-20 · portal · painel mostra a visão geral da noite (números, tarefas, próximo post, precisa de você) e o botão Pausar agente · React, Supabase · CI 7/7, revisado 2x · autor: agente · https://github.com/LowM1nt/portal/pull/12
 2026-11-20 · portal · painel ganhou a aba Performance (PRs por noite, aprovação nos portões, tokens por tarefa, fila de difíceis, fallbacks) · React, Supabase · CI 7/7, aprovada de primeira · autor: agente · https://github.com/LowM1nt/portal/pull/14
 2026-11-20 · portal · API valida o login do Supabase, cria o workspace pessoal e isola os dados por workspace (404 para outro dono) · .NET 8, EF Core, Testcontainers · CI 7/7 · autor: agente · https://github.com/LowM1nt/portal/pull/18
+2026-11-20 · portal · web entra com Supabase Auth e escolhe o workspace ativo, enviando-o em toda chamada à API · React, Supabase · CI 7/7 · autor: agente · https://github.com/LowM1nt/portal/pull/19
