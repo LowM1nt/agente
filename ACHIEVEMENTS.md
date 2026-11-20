@@ -33,3 +33,4 @@ Formato:
 2026-11-20 · portal · acabamento da performance e da visão geral (títulos das tarefas, abas e números no padrão do design system) · React · CI 7/7, aprovada de primeira · autor: agente · https://github.com/LowM1nt/portal/pull/38
 2026-11-20 · portal · workspace de demonstração só leitura com dados fictícios, aberto sem login · .NET 8, React · CI 7/7 · autor: agente · https://github.com/LowM1nt/portal/pull/40
 2026-11-20 · portal · configuração do token do GitHub por workspace, criptografado e com chaves persistidas · .NET 8 · CI 7/7 · autor: agente (correção de persistência por mim) · https://github.com/LowM1nt/portal/pull/43
+2026-11-20 · portal · importação das PRs abertas do GitHub por workspace (ETag, limite da API, sem duplicar) · .NET 8 · CI 7/7 · autor: agente (campos e deduplicação completados por mim) · https://github.com/LowM1nt/portal/pull/44
