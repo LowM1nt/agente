@@ -108,6 +108,11 @@ for modelo in "${cadeia[@]}"; do
     uso_in=""; uso_out=""; uso_custo=""; t0=$(date +%s)
     if chamar "$modelo"; then
       if [ -n "$schema" ]; then
+        # executor: o trabalho já está no worktree; um resumo longo demais é cortado, nunca refeito
+        if [ "$papel" = executor ] && extrair_json < "$tmp/texto" > "$tmp/json" 2>/dev/null; then
+          jq 'if (.resumo | type) == "string" then .resumo |= .[0:1990] else . end' "$tmp/json" > "$tmp/json2" 2>/dev/null \
+            && jq -c . "$tmp/json2" > "$tmp/texto"
+        fi
         if ! extrair_json < "$tmp/texto" > "$tmp/json" || ! validar_schema "$schema" "$tmp/json"; then
           registrar_uso "$modelo" $(( $(date +%s)-t0 )) "$uso_in" "$uso_out" "$uso_custo" 0
           if [ "$reparou" -eq 0 ]; then

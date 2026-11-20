@@ -92,3 +92,12 @@ EOF
   [ "$(cat "$AGENTE_DIR/estado/ultimo-modelo-executor")" = m-exec ]
   ! grep -qx m-exec2 "$FALSOS_ROTEIRO/chamadas"
 }
+
+@test "resumo longo do executor é cortado, sem refazer a implementação" {
+  longo=$(printf 'x%.0s' {1..2500})
+  roteiro m-exec "ok:{\"resumo\":\"$longo\",\"arquivos\":[\"a.ts\"]}"
+  run "$AGENTE_DIR/bin/agente-rodar" executor "$(prompt_simples)" --schema "$AGENTE_DIR/schemas/executor.json"
+  [ "$status" -eq 0 ]
+  [ "$(grep -cx m-exec "$FALSOS_ROTEIRO/chamadas")" -eq 1 ]
+  [ "$(echo "$output" | tail -1 | jq -r '.resumo | length')" -le 2000 ]
+}
