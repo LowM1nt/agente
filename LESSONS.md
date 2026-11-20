@@ -19,3 +19,5 @@ Queda de internet não é lição: é só um evento.
 2026-11-20 · P-006 · reprovada · o teste de "outro workspace" passou porque a consulta não filtrava · sempre incluir o filtro de workspace no repositório, nunca no controller
 -->
 2026-11-20 · P-003 · pr aberta · passou nos portões e na revisão (sonnet → opus) · -
+2026-11-20 · P-012 · pr aberta · passou nos portões e na revisão (sonnet → opus) · -
+2026-11-20 · P-013 · reprovada · revisor reprovou: A agregação e os estados de tela estão implementados e testados, mas o aceite não é cumprido de ponta a ponta. A tela Performance não aparece em nenhum lugar do app. A 'fila de difíceis' é cal · a revisão semanal transforma isto em regra
