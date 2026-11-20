@@ -1,0 +1,279 @@
+#!/usr/bin/env bash
+# agente-noite — o ciclo noturno (plano, seção 4.4), com checkpoint por etapa.
+# Cada tarefa avança por estados gravados no Postgres; se a noite for interrompida
+# (queda, reboot, fim da janela), a próxima execução retoma da mesma etapa.
+#   planejada → testes_de_aceite → implementando → portoes → revisao → pr_aberta
+# Duas falhas na mesma tarefa → reprovada (vira lição). Push, PR e avisos são
+# scripts (fila de saída), nunca o modelo. Na semana supervisionada, PR em rascunho.
+set -uo pipefail
+. "$(dirname "$(readlink -f "$0")")/../lib/comum.sh"
+export AGENTE_PAPEL=noite
+BIN="$AGENTE_DIR/bin"; PROMPTS="$AGENTE_DIR/prompts"; SCHEMAS="$AGENTE_DIR/schemas"
+PROJETOS="$AGENTE_DIR/projetos.yaml"
+TRABALHO="${AGENTE_TRABALHO:-$HOME/trabalho}"
+MAX_TENTATIVAS=2
+
+exec 8>"$ESTADO_DIR/noite.lock"; flock -n 8 || { log "já existe um ciclo rodando"; exit 0; }
+pausado && { log "PAUSADO: nada a fazer"; exit 0; }
+
+inicio=$(date -Iseconds)
+fim_janela=$(perfil_campo janela | cut -d- -f2)
+limite_firme="${LIMITE_FIRME_DA_NOITE:-07:00}"
+
+dentro_da_janela() {
+  [ "${AGENTE_IGNORAR_JANELA:-0}" = 1 ] && return 0
+  local agora fim; agora=$(date +%H:%M); fim="$fim_janela"
+  # queda de internet nesta noite estende até o limite firme (exceto no perfil barato: pico do DeepSeek)
+  if [ "$(modo_ativo)" != barato ] && [ "$(sql -c "select count(*) from eventos where tipo='internet_caiu' and ts >= '$inicio'")" -gt 0 ]; then
+    fim="$limite_firme"
+  fi
+  [[ "$agora" < "$fim" ]]
+}
+pode_continuar() { ! pausado && dentro_da_janela; }
+
+projeto_campo() { yq -r ".projetos[] | select(.nome == \"$1\") | .$2" "$PROJETOS" | sed "s#^~#$HOME#"; }
+pasta_tarefa()  { echo "$ESTADO_DIR/tarefas/$1"; }
+
+licao() { # item resultado aconteceu licao
+  printf '%s · %s · %s · %s · %s\n' "$(date +%F)" "$1" "$2" "$3" "$4" >> "$AGENTE_DIR/LESSONS.md"
+}
+
+reprovar() { # id motivo
+  local item; item=$(tarefa_campo "$1" item_roadmap)
+  tarefa_mover "$1" reprovada
+  evento portao_reprovado agente "$(jq -cn --arg m "$2" '{motivo:$m}')" "$1"
+  licao "$item" reprovada "$2" "a revisão semanal transforma isto em regra"
+  log "$item reprovada: $2"
+}
+
+falhou_tentativa() { # id motivo feedback_arquivo  → volta a implementar ou reprova
+  local t; t=$(( $(tarefa_campo "$1" tentativas) + 1 ))
+  sql -c "update tarefas set tentativas = $t where id = '$1'"
+  [ -n "${3:-}" ] && cp "$3" "$(pasta_tarefa "$1")/feedback.md"
+  if [ "$t" -ge "$MAX_TENTATIVAS" ]; then reprovar "$1" "$2"; else tarefa_mover "$1" implementando; fi
+}
+
+contexto_comum() { # id → texto com regras, item e plano
+  local d; d=$(pasta_tarefa "$1")
+  echo "## Regras do agente (AGENT.md)"; cat "$AGENTE_DIR/AGENT.md"; echo
+  echo "## Item do roadmap e plano"; jq . "$d/plano.json"; echo
+  [ -f "$d/worktree" ] && { echo "## projeto.yaml (comandos e invariantes do repo)"; cat "$(cat "$d/worktree")/projeto.yaml"; }
+}
+
+commit_wt() { # wt mensagem
+  git -C "$1" add -A
+  git -C "$1" diff --cached --quiet && return 0
+  git -C "$1" -c user.name="${AGENTE_GIT_NOME:-agente}" -c user.email="${AGENTE_GIT_EMAIL:-agente@localhost}" \
+      commit -q -m "$2"
+}
+
+rodar_testes() { # wt → 0 se todos passam; relatório em stdout
+  local wt="$1" n i cam cmd falhou=0
+  n=$(yq -r '.repos | length' "$wt/projeto.yaml")
+  for i in $(seq 0 $((n-1))); do
+    cam=$(yq -r ".repos[$i].caminho" "$wt/projeto.yaml"); cmd=$(yq -r ".repos[$i].testar" "$wt/projeto.yaml")
+    if [ -f "$wt/$cam/package.json" ] && [ ! -d "$wt/$cam/node_modules" ]; then (cd "$wt/$cam" && npm ci --no-audit --no-fund >/dev/null 2>&1); fi
+    out=$(cd "$wt/$cam" && DOTNET_gcServer=0 timeout 20m bash -c "$cmd" 2>&1) || { falhou=1; echo "### $cam ($cmd) falhou"; printf '%s\n' "$out" | tail -40; }
+  done
+  return $falhou
+}
+
+# ---------------- etapas ----------------
+etapa_preparar() { # id
+  local id="$1" repo item base wt branch
+  repo=$(tarefa_campo "$id" repo); item=$(tarefa_campo "$id" item_roadmap)
+  base=$(projeto_campo "$repo" caminho); branch="agente/$(echo "$item" | tr 'A-Z' 'a-z')"
+  wt="$TRABALHO/$repo/$item"
+  "$BIN/vigia-conexao" --esperar
+  git -C "$base" fetch -q origin main || { log "fetch falhou"; return 1; }
+  if [ ! -d "$wt" ]; then
+    mkdir -p "$TRABALHO/$repo"
+    git -C "$base" worktree add -q -B "$branch" "$wt" origin/main || return 1
+  fi
+  sql -c "update tarefas set branch = '$branch' where id = '$id'"
+  echo "$wt" > "$(pasta_tarefa "$id")/worktree"
+  tarefa_mover "$id" testes_de_aceite
+}
+
+etapa_testes() {
+  local id="$1" d wt p; d=$(pasta_tarefa "$id"); wt=$(cat "$d/worktree"); p="$d/prompt-testes.md"
+  { cat "$PROMPTS/executor-testes.md"; echo; contexto_comum "$id"
+    if [ -f "$d/feedback.md" ]; then echo "## Tentativa anterior: estes testes PASSARAM sem implementação (não provam nada)"; cat "$d/feedback.md"; fi
+  } > "$p"
+  "$BIN/agente-rodar" executor "$p" --dir "$wt" --schema "$SCHEMAS/executor.json" --saida "$d/testes.json" \
+    || { [ $? -eq 75 ] && { reprovar "$id" "cadeia de modelos esgotada ao escrever os testes"; return 0; }; return 1; }
+  if rodar_testes "$wt" > "$d/testes-antes.txt"; then
+    git -C "$wt" checkout -q -- . ; git -C "$wt" clean -qfd
+    falhou_tentativa "$id" "os testes de aceite passaram antes da implementação (não provam nada)" "$d/testes-antes.txt"
+    [ "$(tarefa_estado "$id")" = implementando ] && tarefa_mover "$id" testes_de_aceite
+    return 0
+  fi
+  commit_wt "$wt" "test($(tarefa_campo "$id" item_roadmap)): testes de aceite (falhando antes da implementação)"
+  rm -f "$d/feedback.md"
+  tarefa_mover "$id" implementando
+}
+
+etapa_implementar() {
+  local id="$1" d wt p item; d=$(pasta_tarefa "$id"); wt=$(cat "$d/worktree"); p="$d/prompt-impl.md"
+  item=$(tarefa_campo "$id" item_roadmap)
+  { cat "$PROMPTS/executor.md"; echo; contexto_comum "$id"
+    if [ -f "$d/feedback.md" ]; then echo "## O que falhou na tentativa anterior (corrija isto)"; cat "$d/feedback.md"; fi
+  } > "$p"
+  "$BIN/agente-rodar" executor "$p" --dir "$wt" --schema "$SCHEMAS/executor.json" --saida "$d/impl.json" \
+    || { [ $? -eq 75 ] && { reprovar "$id" "cadeia de modelos esgotada na implementação"; return 0; }; return 1; }
+  if ! rodar_testes "$wt" > "$d/testes-depois.txt"; then
+    falhou_tentativa "$id" "testes não passaram depois da implementação" "$d/testes-depois.txt"; return 0
+  fi
+  # marca o item como feito no roadmap da própria branch
+  [ -f "$wt/ROADMAP.md" ] && sed -i "s/^- \[[ ~]\] \*\*$item /- [x] **$item /" "$wt/ROADMAP.md"
+  commit_wt "$wt" "feat($item): $(jq -r .titulo "$d/plano.json")"
+  rm -f "$d/feedback.md"
+  tarefa_mover "$id" portoes
+}
+
+etapa_portoes() {
+  local id="$1" d wt; d=$(pasta_tarefa "$id"); wt=$(cat "$d/worktree")
+  if "$BIN/portoes" "$wt" > "$d/portoes.md" 2>&1; then tarefa_mover "$id" revisao
+  else falhou_tentativa "$id" "portões reprovaram: $(grep -m1 '❌' "$d/portoes.md" | sed 's/^- //')" "$d/portoes.md"; fi
+}
+
+etapa_revisao() {
+  local id="$1" d wt p exec_modelo; d=$(pasta_tarefa "$id"); wt=$(cat "$d/worktree"); p="$d/prompt-revisao.md"
+  exec_modelo=$(cat "$ESTADO_DIR/ultimo-modelo-executor" 2>/dev/null || echo "")
+  { cat "$PROMPTS/revisor.md"; echo
+    echo "## Item e plano"; jq . "$d/plano.json"; echo
+    echo "## Resultado dos portões"; cat "$d/portoes.md"; echo
+    echo "## Diff (main...branch)"; echo '```diff'; git -C "$wt" diff origin/main...HEAD | head -c 60000; echo '```'
+  } > "$p"
+  "$BIN/agente-rodar" revisor "$p" --dir "$wt" --schema "$SCHEMAS/veredito.json" --excluir-modelo "$exec_modelo" --saida "$d/veredito.json"
+  rc=$?
+  [ $rc -eq 76 ] && { reprovar "$id" "não há revisor diferente do executor no perfil"; return 0; }
+  [ $rc -eq 75 ] && { reprovar "$id" "cadeia de modelos esgotada na revisão"; return 0; }
+  [ $rc -ne 0 ] && return 1
+  if jq -e '.aprovado and ([.achados[] | select(.severidade=="critico" or .severidade=="maior")] | length == 0)' "$d/veredito.json" >/dev/null; then
+    etapa_pr "$id"
+  else
+    jq -r '"Achados do revisor:\n" + ([.achados[] | "- [\(.severidade)] \(.arquivo // "-"): \(.problema) → \(.sugestao // "")"] | join("\n"))' "$d/veredito.json" > "$d/achados.md"
+    falhou_tentativa "$id" "revisor reprovou: $(jq -r .resumo "$d/veredito.json" | head -c 200)" "$d/achados.md"
+  fi
+}
+
+etapa_pr() {
+  local id="$1" d wt repo item branch remoto corpo; d=$(pasta_tarefa "$id"); wt=$(cat "$d/worktree")
+  repo=$(tarefa_campo "$id" repo); item=$(tarefa_campo "$id" item_roadmap); branch=$(tarefa_campo "$id" branch)
+  remoto=$(projeto_campo "$repo" remoto)
+  corpo=$(cat <<EOF
+**$item — $(jq -r .titulo "$d/plano.json")**
+
+$(jq -r .resumo "$d/impl.json")
+
+**Aceite:** $(jq -r .aceite "$d/plano.json")
+
+$(cat "$d/portoes.md")
+
+## Revisão ($(cat "$ESTADO_DIR/ultimo-modelo-revisor" 2>/dev/null))
+$(jq -r .resumo "$d/veredito.json")
+$(jq -r '[.achados[] | "- [\(.severidade)] \(.problema)"] | join("\n")' "$d/veredito.json")
+
+---
+PR aberta pelo agente de portfólio (perfil \`$(modo_ativo)\`). Rascunho: semana supervisionada, sem merge automático.
+EOF
+)
+  enfileirar push "$(jq -cn --arg d "$wt" --arg b "$branch" '{dir:$d, branch:$b}')"
+  enfileirar pr "$(jq -cn --arg r "$remoto" --arg d "$wt" --arg b "$branch" --arg t "$item: $(jq -r .titulo "$d/plano.json")" \
+                       --arg c "$corpo" --arg id "$id" '{repo:$r, dir:$d, branch:$b, titulo:$t, corpo:$c, tarefa_id:$id, draft:true}')"
+  tarefa_mover "$id" pr_aberta
+  evento tarefa_concluida agente "$(jq -cn --arg i "$item" '{item:$i}')" "$id"
+  licao "$item" "pr aberta" "passou nos portões e na revisão ($(cat "$ESTADO_DIR/ultimo-modelo-executor") → $(cat "$ESTADO_DIR/ultimo-modelo-revisor"))" "-"
+}
+
+processar() { # id: avança a tarefa até um estado final, respeitando janela e kill switch
+  local id="$1" e
+  while pode_continuar; do
+    e=$(tarefa_estado "$id")
+    case "$e" in
+      planejada)        etapa_preparar "$id" || return 1 ;;
+      testes_de_aceite) etapa_testes "$id" || return 1 ;;
+      implementando)    etapa_implementar "$id" || return 1 ;;
+      portoes)          etapa_portoes "$id" ;;
+      revisao)          etapa_revisao "$id" || return 1 ;;
+      pausada_offline)  "$BIN/vigia-conexao" --esperar ;;
+      *)                return 0 ;;   # pr_aberta, mergeada, reprovada, na_fila_de_dificeis
+    esac
+  done
+  log "janela encerrada ou pausado; $(tarefa_campo "$id" item_roadmap) fica em '$(tarefa_estado "$id")' para a próxima noite"
+}
+
+planejar() { # quantas
+  local quantas="$1" p="$ESTADO_DIR/prompt-plano.md" saida="$ESTADO_DIR/plano.json" ja
+  ja=$(sql -c "select string_agg(item_roadmap, ', ') from tarefas")
+  { cat "$PROMPTS/planejador.md"; echo
+    echo "## Quantidade máxima de tarefas nesta noite: $quantas"
+    echo "## Itens que NÃO podem ser escolhidos (já existem): ${ja:-nenhum}"; echo
+    echo "## Regras do agente (AGENT.md)"; cat "$AGENTE_DIR/AGENT.md"; echo
+    echo "## Lições recentes"; tail -30 "$AGENTE_DIR/LESSONS.md"; echo
+    for nome in $(yq -r '.projetos[].nome' "$PROJETOS"); do
+      echo "## Roadmap do repo '$nome'"; cat "$(projeto_campo "$nome" caminho)/ROADMAP.md"; echo
+    done
+  } > "$p"
+  "$BIN/agente-rodar" planejador "$p" --dir "$AGENTE_DIR" --schema "$SCHEMAS/plano.json" --saida "$saida" || return 1
+  jq -c ".tarefas[:$quantas][]" "$saida" | while read -r t; do
+    repo=$(jq -r .repo <<<"$t"); item=$(jq -r .item_id <<<"$t"); nivel=$(jq -r .nivel <<<"$t")
+    [ -z "$(projeto_campo "$repo" caminho)" ] && { log "planejador escolheu repo desconhecido: $repo"; continue; }
+    estado=planejada
+    jq -e '.nivel == "dificil" and (.partes | all(.nivel == "dificil"))' <<<"$t" >/dev/null && estado=na_fila_de_dificeis
+    id=$(sql -c "insert into tarefas (repo, item_roadmap, nivel, estado, perfil) values ('$repo', '$item', '$nivel', '$estado', '$(modo_ativo)')
+                 on conflict (repo, item_roadmap) do nothing returning id")
+    [ -z "$id" ] && continue
+    mkdir -p "$(pasta_tarefa "$id")"; printf '%s\n' "$t" > "$(pasta_tarefa "$id")/plano.json"
+    evento tarefa_planejada agente "$(jq -cn --arg i "$item" --arg e "$estado" '{item:$i, estado:$e}')" "$id"
+  done
+}
+
+resumo_da_manha() {
+  local linhas quedas minutos uso
+  linhas=$(sql -F ' · ' -c "select item_roadmap, estado, coalesce(pr_url, case when estado='pr_aberta' then 'PR na fila de envio' else '' end)
+                            from tarefas where atualizado_em >= '$inicio' order by criado_em")
+  quedas=$(sql -c "select count(*) from eventos where tipo='internet_caiu' and ts >= '$inicio'")
+  minutos=$(sql -c "select coalesce(sum((dados->>'minutos_fora')::int),0) from eventos where tipo='internet_voltou' and ts >= '$inicio'")
+  uso=$(jq -rs --arg d "$inicio" 'map(select(.ts >= $d)) | "\(length) chamadas, \((map(.tokens_entrada // 0)|add) // 0) tokens de entrada, \((map(.tokens_saida // 0)|add) // 0) de saída"' "$ESTADO_DIR/uso.jsonl" 2>/dev/null)
+  avisar "$(printf '🌙 **Resumo da noite** (perfil `%s`)\n%s\nInternet: %s queda(s), %s min fora.\nUso: %s.' \
+     "$(modo_ativo)" "${linhas:-Nenhuma tarefa nesta noite.}" "$quedas" "$minutos" "${uso:-sem chamadas}")"
+}
+
+guardar_memoria() { # commita LESSONS.md no repo do agente e enfileira o push
+  git -C "$AGENTE_DIR" add LESSONS.md ACHIEVEMENTS.md 2>/dev/null
+  git -C "$AGENTE_DIR" diff --cached --quiet && return 0
+  git -C "$AGENTE_DIR" -c user.name="${AGENTE_GIT_NOME:-agente}" -c user.email="${AGENTE_GIT_EMAIL:-agente@localhost}" \
+      commit -q -m "lições da noite de $(date +%F)"
+  enfileirar push "$(jq -cn --arg d "$AGENTE_DIR" '{dir:$d, branch:"main"}')"
+}
+
+# ---------------- ciclo ----------------
+dentro_da_janela || { log "fora da janela ($(perfil_campo janela)); use 'agente noite' para rodar à mão"; exit 0; }
+evento noite_iniciada agente "$(jq -cn --arg p "$(modo_ativo)" '{perfil:$p}')"
+"$BIN/vigia-conexao" --esperar
+
+# 1. retomar o que ficou pela metade (checkpoint)
+for id in $(sql -c "select id from tarefas where estado in ('planejada','testes_de_aceite','implementando','portoes','revisao','pausada_offline') order by criado_em"); do
+  pode_continuar || break
+  log "retomando $(tarefa_campo "$id" item_roadmap) em '$(tarefa_estado "$id")'"
+  processar "$id" || log "etapa interrompida; retoma na próxima execução"
+done
+
+# 2. planejar e executar tarefas novas, uma por vez
+meta=$(perfil_campo prs_por_noite)
+feitas=$(sql -c "select count(*) from tarefas where estado = 'pr_aberta' and atualizado_em >= '$inicio'")
+if pode_continuar && [ "$feitas" -lt "$meta" ]; then
+  planejar $((meta - feitas)) || log "planejamento falhou"
+  for id in $(sql -c "select id from tarefas where estado = 'planejada' order by criado_em"); do
+    pode_continuar || break
+    processar "$id" || log "etapa interrompida; retoma na próxima execução"
+  done
+fi
+
+# 3. retro
+guardar_memoria
+resumo_da_manha
+evento noite_encerrada agente '{}'
+"$BIN/fila-saida" || true

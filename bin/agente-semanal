@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# agente-semanal (domingo, 10h): o caminho grátis não pode apodrecer, e eu recebo o resumo da semana.
+#   1. agente testar gratis → avisa se algum papel quebrou (modelo descontinuado, cota, chave)
+#   2. resumo da semana: tarefas, aprovação nos portões, fallback, quedas e uso
+#   3. lembrete do token do LinkedIn (dia 53)
+# A reescrita do AGENT.md a partir do LESSONS.md entra quando houver lições reais (semana 2).
+set -uo pipefail
+. "$(dirname "$(readlink -f "$0")")/../lib/comum.sh"
+export AGENTE_PAPEL=semanal
+BIN="$AGENTE_DIR/bin"
+
+saida_teste=$("$BIN/agente" testar gratis 2>&1); rc=$?
+[ $rc -ne 0 ] && avisar "$(printf '⚠️ **Teste semanal do perfil grátis falhou**\n%s\nAtualize o modelos.yaml (veja `opencode models`).' "$saida_teste")"
+
+sem=$(sql -F ' ' -c "select
+   count(*) filter (where estado = 'pr_aberta' or estado = 'mergeada'),
+   count(*) filter (where estado = 'reprovada'),
+   count(*) filter (where estado = 'na_fila_de_dificeis')
+   from tarefas where atualizado_em >= now() - interval '7 days'")
+read -r ok reprov dificeis <<<"$sem"
+total=$((ok + reprov)); taxa=$([ "$total" -gt 0 ] && echo "$((100 * ok / total))%" || echo "-")
+fallbacks=$(sql -c "select count(*) from eventos where tipo='fallback_acionado' and ts >= now() - interval '7 days'")
+quedas=$(sql -c "select count(*) from eventos where tipo='internet_caiu' and ts >= now() - interval '7 days'")
+uso=$("$BIN/agente" uso 7 2>/dev/null | tail -n +2)
+
+aviso_li=""
+if [ -n "${LI_TOKEN_GERADO_EM:-}" ]; then
+  dias=$(( ( $(date +%s) - $(date -d "$LI_TOKEN_GERADO_EM" +%s) ) / 86400 ))
+  [ "$dias" -ge 53 ] && aviso_li=$'\n'"🔑 O token do LinkedIn tem $dias dias (vence aos 60). Gere outro e atualize LI_TOKEN e LI_TOKEN_GERADO_EM."
+fi
+
+avisar "$(printf '📅 **Resumo da semana**\nPRs: %s · reprovadas: %s · aprovação: %s · fila de difíceis: %s\nFallbacks: %s · quedas de internet: %s\nUso:\n%s\nTeste do perfil grátis: %s%s' \
+  "$ok" "$reprov" "$taxa" "$dificeis" "$fallbacks" "$quedas" "${uso:-  (sem chamadas)}" "$([ $rc -eq 0 ] && echo ok || echo FALHOU)" "$aviso_li")"
+evento semana_revisada agente "$(jq -cn --argjson ok "$ok" --argjson r "$reprov" '{prs:$ok, reprovadas:$r}')"
+"$BIN/fila-saida" || true

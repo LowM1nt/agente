@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# agente — CLI do agente de portfólio.
+#   agente modo [perfil]      mostra o perfil ativo e o uso de hoje, ou troca de perfil
+#   agente testar <perfil>    chamada mínima em cada papel do perfil; diz se funciona
+#   agente status             tarefas abertas, fila de saída e internet
+#   agente pausar | retomar   kill switch (arquivo PAUSADO)
+#   agente noite              roda o ciclo noturno agora, ignorando a janela
+#   agente uso [dias]         requisições e tokens por papel/modelo
+#   agente rodar <papel> <prompt> [...]   atalho para agente-rodar
+set -uo pipefail
+. "$(dirname "$(readlink -f "$0")")/../lib/comum.sh"
+BIN="$AGENTE_DIR/bin"
+
+uso_resumo() { # dias
+  local desde; desde=$(date -d "-${1:-1} day" -Iseconds)
+  [ -f "$ESTADO_DIR/uso.jsonl" ] || { echo "  (sem chamadas registradas)"; return; }
+  jq -rs --arg d "$desde" '
+    map(select(.ts >= $d)) | group_by(.papel + " · " + .modelo)[] |
+    "  \(.[0].papel) · \(.[0].modelo): \(length) req (\(map(select(.ok))|length) ok), " +
+    "\((map(.tokens_entrada // 0)|add)) tokens in, \((map(.tokens_saida // 0)|add)) out" +
+    (if (map(.custo_usd // 0)|add) > 0 then ", US$ \((map(.custo_usd // 0)|add)*100|round/100)" else "" end)
+  ' "$ESTADO_DIR/uso.jsonl"
+}
+
+case "${1:-status}" in
+  modo)
+    if [ -n "${2:-}" ]; then
+      [ "$(yq -r ".perfis.$2 // \"\"" "$MODELOS")" != "" ] || falha "perfil inexistente: $2 (opções: $(yq -r '.perfis | keys | join(", ")' "$MODELOS"))"
+      yq -i ".modo = \"$2\"" "$MODELOS"; echo 0 > "$ESTADO_DIR/falhas-limite"
+      evento modo_trocado agente "$(jq -cn --arg p "$2" '{perfil:$p}')"
+      echo "perfil ativo: $2 (vale a partir da próxima tarefa)"
+    else
+      echo "perfil ativo: $(modo_ativo)  · harness: $(perfil_campo harness) · PRs por noite: $(perfil_campo prs_por_noite) · janela: $(perfil_campo janela)"
+      echo "uso nas últimas 24 h:"; uso_resumo 1
+    fi ;;
+  testar)
+    perfil="${2:?uso: agente testar <perfil>}"
+    p=$(mktemp); trap 'rm -f "$p"' EXIT
+    printf 'Teste de saúde. Responda APENAS com este JSON, sem nada antes ou depois: {"ok": true}\n' > "$p"
+    falhas=0
+    for papel in $(yq -r ".perfis.$perfil.papeis | keys | .[]" "$MODELOS"); do
+      if AGENTE_MODO="$perfil" "$BIN/agente-rodar" "$papel" "$p" --schema "$AGENTE_DIR/schemas/teste.json" --dir /tmp >/dev/null 2>"$ESTADO_DIR/testar-$papel.err"; then
+        echo "✅ $perfil · $papel · $(cat "$ESTADO_DIR/ultimo-modelo-$papel")"
+      else
+        falhas=$((falhas+1)); echo "❌ $perfil · $papel · $(tail -1 "$ESTADO_DIR/testar-$papel.err")"
+      fi
+    done
+    evento perfil_testado agente "$(jq -cn --arg p "$perfil" --argjson f "$falhas" '{perfil:$p, falhas:$f}')"
+    exit $(( falhas > 0 )) ;;
+  status)
+    echo "perfil: $(modo_ativo) · $(pausado && echo '⏸️ PAUSADO' || echo '▶️ ativo') · internet: $(online && echo online || echo OFFLINE)"
+    echo "tarefas abertas:"
+    sql -F ' · ' -c "select repo, item_roadmap, estado, coalesce(pr_url,'') from tarefas
+                     where estado not in ('mergeada','reprovada') order by criado_em" | sed 's/^/  /'
+    echo "fila de saída: $(sql -c "select count(*) from fila_saida where estado='pendente'") pendente(s), $(sql -c "select count(*) from fila_saida where estado='falhou'") com falha"
+    echo "últimos eventos:"
+    sql -F ' · ' -c "select to_char(ts,'DD/MM HH24:MI'), tipo, origem from eventos order by id desc limit 5" | sed 's/^/  /' ;;
+  pausar)
+    date -Iseconds > "$AGENTE_DIR/PAUSADO"; evento agente_pausado agente '{}'
+    echo "⏸️ pausado: nenhuma etapa nova começa (a fila e o vigia continuam)" ;;
+  retomar)
+    rm -f "$AGENTE_DIR/PAUSADO"; evento agente_retomado agente '{}'; echo "▶️ retomado" ;;
+  noite)
+    AGENTE_IGNORAR_JANELA=1 exec "$BIN/agente-noite" ;;
+  uso)
+    echo "uso nos últimos ${2:-7} dia(s):"; uso_resumo "${2:-7}" ;;
+  rodar)
+    shift; exec "$BIN/agente-rodar" "$@" ;;
+  *) sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac

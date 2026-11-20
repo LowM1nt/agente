@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# portoes <pasta-do-repo>: roda os portões determinísticos de uma tarefa.
+# Lê os comandos do projeto.yaml do repo (repos[].{caminho,tipos,lint,testar,build}).
+# Imprime um relatório em Markdown; saída 0 só se tudo passar.
+set -uo pipefail
+. "$(dirname "$(readlink -f "$0")")/../lib/comum.sh"
+export AGENTE_PAPEL=portoes
+
+raiz="${1:?uso: portoes <pasta-do-repo>}"; cd "$raiz" || falha "pasta inexistente: $raiz"
+[ -f projeto.yaml ] || falha "sem projeto.yaml em $raiz"
+falhou=0
+echo "## Portões"
+n=$(yq -r '.repos | length' projeto.yaml)
+for i in $(seq 0 $((n-1))); do
+  nome=$(yq -r ".repos[$i].nome" projeto.yaml); cam=$(yq -r ".repos[$i].caminho" projeto.yaml)
+  # npm ci só quando faltam dependências (o worktree começa sem node_modules)
+  if [ -f "$cam/package.json" ] && [ ! -d "$cam/node_modules" ]; then
+    (cd "$cam" && npm ci --no-audit --no-fund >/dev/null 2>&1) || { echo "- ❌ **$nome · dependências**: npm ci falhou"; falhou=1; continue; }
+  fi
+  ja=""
+  for portao in tipos lint testar build; do
+    cmd=$(yq -r ".repos[$i].$portao // \"\"" projeto.yaml)
+    [ -z "$cmd" ] && continue
+    case " $ja " in *" $cmd "*) continue ;; esac   # mesmo comando em dois portões roda uma vez
+    ja="$ja $cmd"
+    saida=$(cd "$cam" && DOTNET_gcServer=0 timeout 20m bash -c "$cmd" 2>&1); rc=$?
+    if [ $rc -eq 0 ]; then echo "- ✅ $nome · $portao"
+    else
+      falhou=1
+      echo "- ❌ **$nome · $portao** (\`$cmd\`, saída $rc)"
+      echo '```'; printf '%s\n' "$saida" | tail -25; echo '```'
+    fi
+  done
+done
+if [ -d .semgrep ] && command -v docker >/dev/null; then
+  saida=$(docker run --rm -v "$PWD:/src" -w /src semgrep/semgrep semgrep scan --config .semgrep/ --error --quiet \
+            --exclude node_modules --exclude bin --exclude obj 2>&1); rc=$?
+  if [ $rc -eq 0 ]; then echo "- ✅ semgrep"
+  else falhou=1; echo "- ❌ **semgrep** (saída $rc)"; echo '```'; printf '%s\n' "$saida" | tail -25; echo '```'; fi
+fi
+if git grep -nE 'sb_secret_|github_pat_|AIza[0-9A-Za-z_-]{20}|gsk_[0-9A-Za-z]{20}|sk-or-v1-' -- . ':!*.lock' >/dev/null 2>&1; then
+  falhou=1; echo "- ❌ **segredo no código**"
+else echo "- ✅ sem segredos"; fi
+exit $falhou

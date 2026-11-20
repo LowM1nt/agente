@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# fila-saida: envia, em ordem, o que depende de internet (timer, a cada 1 min).
+# Tipos: discord · push · pr · linkedin · sync. Para no primeiro item que falhar,
+# para preservar a ordem (o push vem antes da PR). Backoff exponencial; após 6
+# tentativas o item vira 'falhou' e gera um aviso.
+set -uo pipefail
+. "$(dirname "$(readlink -f "$0")")/../lib/comum.sh"
+export AGENTE_PAPEL=fila
+
+exec 9>"$ESTADO_DIR/fila.lock"
+flock -n 9 || exit 0                       # já há uma fila rodando
+"$AGENTE_DIR/bin/vigia-conexao" --checar || exit 0
+
+git_auth=(-c credential.helper= -c "credential.helper=!gh auth git-credential")
+
+enviar_discord() {
+  [ -n "${DISCORD_WEBHOOK_URL:-}" ] || { echo "DISCORD_WEBHOOK_URL vazio"; return 1; }
+  local c; c=$(curl -s -o /tmp/fila-discord.out -w '%{http_code}' -m 20 \
+      -H 'Content-Type: application/json' -d "$1" "$DISCORD_WEBHOOK_URL")
+  [[ "$c" =~ ^2 ]] || { echo "discord HTTP $c $(head -c 200 /tmp/fila-discord.out)"; return 1; }
+}
+
+enviar_push() {
+  local dir branch; dir=$(jq -r .dir <<<"$1"); branch=$(jq -r .branch <<<"$1")
+  git -C "$dir" "${git_auth[@]}" push -u origin "$branch" 2>&1 | tail -3
+  return "${PIPESTATUS[0]}"
+}
+
+enviar_pr() {
+  local repo dir branch titulo corpo tarefa url
+  repo=$(jq -r .repo <<<"$1"); dir=$(jq -r .dir <<<"$1"); branch=$(jq -r .branch <<<"$1")
+  titulo=$(jq -r .titulo <<<"$1"); corpo=$(jq -r .corpo <<<"$1"); tarefa=$(jq -r '.tarefa_id // ""' <<<"$1")
+  url=$(gh pr list -R "$repo" --head "$branch" --state open --json url -q '.[0].url' 2>/dev/null)
+  if [ -z "$url" ]; then
+    url=$(cd "$dir" && gh pr create -R "$repo" --head "$branch" --base main --draft \
+            --title "$titulo" --body "$corpo" 2>&1 | tail -1)
+    [[ "$url" =~ ^https:// ]] || { echo "gh pr create: $url"; return 1; }
+  fi
+  if [ -n "$tarefa" ]; then
+    sql -c "update tarefas set pr_url = '$url', atualizado_em = now() where id = '$tarefa'"
+  fi
+  evento pr_aberta fila "$(jq -cn --arg u "$url" --arg r "$repo" '{url:$u, repo:$r}')" "$tarefa"
+}
+
+processados=0
+while :; do
+  linha=$(sql -F $'\t' -c "select id, tipo, payload, tentativas from fila_saida
+                           where estado = 'pendente' and proxima_tentativa <= now()
+                           order by id limit 1")
+  [ -z "$linha" ] && break
+  IFS=$'\t' read -r id tipo payload tentativas <<<"$linha"
+  case "$tipo" in
+    discord)  msg=$(enviar_discord "$payload"); rc=$? ;;
+    push)     msg=$(enviar_push "$payload"); rc=$? ;;
+    pr)       msg=$(enviar_pr "$payload"); rc=$? ;;
+    linkedin) msg="publicação no LinkedIn ainda não implementada (noite 5)"; rc=2 ;;
+    sync)     msg="sincronização com o Supabase ainda não implementada (noite 4)"; rc=2 ;;
+    *)        msg="tipo desconhecido"; rc=2 ;;
+  esac
+  if [ "$rc" -eq 0 ]; then
+    sql -c "update fila_saida set estado = 'enviado' where id = $id"
+    processados=$((processados+1))
+    continue
+  fi
+  t=$((tentativas + 1))
+  if [ "$rc" -eq 2 ] || [ "$t" -ge 6 ]; then
+    sql -c "update fila_saida set estado = 'falhou', tentativas = $t where id = $id"
+    evento fila_falhou fila "$(jq -cn --arg t "$tipo" --arg m "$msg" --argjson id "$id" '{id:$id, tipo:$t, erro:$m}')"
+    [ "$tipo" != discord ] && avisar "⚠️ Fila de saída: item $id ($tipo) desistiu após $t tentativa(s): ${msg:0:300}"
+    log "item $id ($tipo) falhou de vez: $msg"
+    continue
+  fi
+  sql -c "update fila_saida set tentativas = $t, proxima_tentativa = now() + interval '1 minute' * power(2, $t) where id = $id"
+  log "item $id ($tipo) falhou (tentativa $t): $msg"
+  break                                   # preserva a ordem
+done
+[ "$processados" -gt 0 ] && log "$processados item(ns) enviado(s)"
+exit 0
