@@ -35,3 +35,4 @@ Formato:
 2026-11-20 · portal · configuração do token do GitHub por workspace, criptografado e com chaves persistidas · .NET 8 · CI 7/7 · autor: agente (correção de persistência por mim) · https://github.com/LowM1nt/portal/pull/43
 2026-11-20 · portal · importação das PRs abertas do GitHub por workspace (ETag, limite da API, sem duplicar) · .NET 8 · CI 7/7 · autor: agente (campos e deduplicação completados por mim) · https://github.com/LowM1nt/portal/pull/44
 2026-11-20 · portal · status de CI de cada PR importada do GitHub (sucesso, falhou, rodando, sem CI) · .NET 8 · CI 7/7 · autor: agente (consistência do SHA completada por mim) · https://github.com/LowM1nt/portal/pull/45
+2026-11-20 · portal · sincronização automática com o GitHub a cada 10 minutos, isolando falhas por workspace · .NET 8 · CI 7/7 · autor: agente · https://github.com/LowM1nt/portal/pull/46
