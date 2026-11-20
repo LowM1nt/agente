@@ -20,3 +20,4 @@ Formato:
 -->
 2026-11-20 · portal · web e painel usam o design system Madrugada, tema escuro padrão e claro por data-theme · React, CSS · CI 7/7 · autor: agente · https://github.com/LowM1nt/portal/pull/10
 2026-11-20 · portal · painel mostra a visão geral da noite (números, tarefas, próximo post, precisa de você) e o botão Pausar agente · React, Supabase · CI 7/7, revisado 2x · autor: agente · https://github.com/LowM1nt/portal/pull/12
+2026-11-20 · portal · painel ganhou a aba Performance (PRs por noite, aprovação nos portões, tokens por tarefa, fila de difíceis, fallbacks) · React, Supabase · CI 7/7, aprovada de primeira · autor: agente · https://github.com/LowM1nt/portal/pull/14
