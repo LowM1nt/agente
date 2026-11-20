@@ -37,3 +37,5 @@ Queda de internet não é lição: é só um evento.
 2026-11-20 · P-018 · reprovada · revisor reprovou: A implementação cobre o aceite: cartões, R$, unidades, tabela por item com selos e título. A barra lateral já era sticky com 100dvh em components.css. Um teste de aceite não prova a regra do per · a revisão semanal transforma isto em regra
 2026-11-20 · P-019 · pr aberta · passou nos portões e na revisão (sonnet → opus) · -
 2026-11-20 · P-010 · pr aberta · passou nos portões e na revisão (sonnet → opus) · -
+2026-11-20 · P-008 · reprovada · revisor reprovou: O contrato da D-004, a validação, o isolamento por workspace e os testes estão corretos e os testes provam o comportamento pedido. Bloqueia por um motivo: o token é cifrado com chaves do Data Prot · a revisão semanal transforma isto em regra
+2026-11-20 · P-020 · reprovada · revisor reprovou: O importador cumpre o aceite para repositórios com até 100 PRs abertas. Acima disso, o ETag de uma página só deixa PRs fechadas ou alteradas sem atualização. O diff também cria a configuração · a revisão semanal transforma isto em regra
