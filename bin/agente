@@ -66,5 +66,7 @@ case "${1:-status}" in
     echo "uso nos últimos ${2:-7} dia(s):"; uso_resumo "${2:-7}" ;;
   rodar)
     shift; exec "$BIN/agente-rodar" "$@" ;;
+  post)            # agente post            → escreve e agenda um post agora
+    shift; exec "$BIN/agente-post" "$@" ;;   # agente post cancelar N → veto pelo terminal
   *) sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

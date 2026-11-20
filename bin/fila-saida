@@ -75,5 +75,7 @@ while :; do
   break                                   # preserva a ordem
 done
 [ "$processados" -gt 0 ] && log "$processados item(ns) enviado(s)"
-"$AGENTE_DIR/bin/painel-sync" || log "painel-sync falhou"
+"$AGENTE_DIR/bin/painel-sync" || log "painel-sync falhou"      # recebe vetos antes de publicar
+"$AGENTE_DIR/bin/linkedin-publicar" || log "linkedin-publicar falhou"
+"$AGENTE_DIR/bin/painel-sync" || log "painel-sync falhou"      # mostra o resultado no painel
 exit 0

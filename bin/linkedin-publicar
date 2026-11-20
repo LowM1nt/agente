@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# linkedin-publicar: publica os posts cuja janela de veto acabou (chamado pela fila-saida, só online).
+#   - LINKEDIN_PUBLICAR=1 liga a publicação real; sem isso o post vira 'ensaio' (nada sai no LinkedIn)
+#   - queda de internet durante a janela → a janela recomeça (2 h depois da volta), uma vez
+#   - LINKEDIN_VISIBILIDADE: CONNECTIONS (padrão) ou PUBLIC
+set -uo pipefail
+. "$(dirname "$(readlink -f "$0")")/../lib/comum.sh"
+export AGENTE_PAPEL=linkedin
+
+for id in $(sql -c "select id from posts where estado = 'agendado' and publicar_em <= now() order by id"); do
+  # janela de veto interrompida por queda? recomeça uma vez
+  volta=$(sql -c "select max(v.ts) from eventos v where v.tipo = 'internet_voltou'
+                  and v.ts > (select aviso_em from posts where id = $id)
+                  and not (select janela_reiniciada from posts where id = $id)")
+  if [ -n "$volta" ]; then
+    sql -c "update posts set publicar_em = '$volta'::timestamptz + interval '2 hours', janela_reiniciada = true, sincronizado = false where id = $id"
+    avisar "⏳ A internet caiu durante a janela de veto do post #$id: a janela recomeçou. Nova publicação: $(date -d "$volta + 2 hours" '+%d/%m %H:%M')."
+    continue
+  fi
+  if [ "${LINKEDIN_PUBLICAR:-0}" != 1 ]; then
+    sql -c "update posts set estado = 'ensaio', sincronizado = false where id = $id"
+    evento post_ensaio linkedin "{\"post\": $id}"
+    avisar "🧪 Post #$id chegou à hora de publicar, mas a publicação automática está desligada (LINKEDIN_PUBLICAR=0). Nada foi publicado."
+    continue
+  fi
+  autor=$(curl -s -m 20 -H "Authorization: Bearer $LI_TOKEN" https://api.linkedin.com/v2/userinfo | jq -r '.sub // empty')
+  [ -z "$autor" ] && { log "não consegui ler o usuário do LinkedIn (token vencido?)"; avisar "⚠️ LinkedIn: o token não respondeu; o post #$id espera."; exit 0; }
+  corpo=$(jq -cn --arg a "urn:li:person:$autor" --arg t "$(sql -c "select texto from posts where id = $id")" --arg v "${LINKEDIN_VISIBILIDADE:-CONNECTIONS}" \
+    '{author:$a, lifecycleState:"PUBLISHED",
+      specificContent:{"com.linkedin.ugc.ShareContent":{shareCommentary:{text:$t}, shareMediaCategory:"NONE"}},
+      visibility:{"com.linkedin.ugc.MemberNetworkVisibility":$v}}')
+  c=$(curl -s -D "$ESTADO_DIR/li-cab" -o "$ESTADO_DIR/li-resp" -w '%{http_code}' -m 30 -X POST https://api.linkedin.com/v2/ugcPosts \
+        -H "Authorization: Bearer $LI_TOKEN" -H 'X-Restli-Protocol-Version: 2.0.0' -H 'Content-Type: application/json' -d "$corpo")
+  if [ "$c" = 201 ]; then
+    lid=$(grep -i '^x-restli-id:' "$ESTADO_DIR/li-cab" | cut -d' ' -f2 | tr -d '\r')
+    sql -c "update posts set estado = 'publicado', publicado_em = now(), linkedin_id = '$lid', sincronizado = false where id = $id"
+    printf '%s · %s · %s · https://www.linkedin.com/feed/update/%s\n' "$(date +%F)" \
+      "$(sql -c "select formato from posts where id = $id")" "$(sql -c "select autor from posts where id = $id")" "$lid" >> "$AGENTE_DIR/POSTS-LOG.md"
+    evento post_publicado linkedin "{\"post\": $id}"
+    avisar "✅ Post #$id publicado no LinkedIn: https://www.linkedin.com/feed/update/$lid"
+  else
+    log "LinkedIn HTTP $c: $(head -c 300 "$ESTADO_DIR/li-resp")"
+    [[ "$c" =~ ^4 ]] && { sql -c "update posts set estado = 'falhou', sincronizado = false where id = $id"; avisar "⚠️ LinkedIn recusou o post #$id (HTTP $c)."; }
+  fi
+done
+exit 0

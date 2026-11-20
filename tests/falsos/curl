@@ -7,10 +7,15 @@
 [ -f "$FALSOS_ROTEIRO/offline" ] && exit 7
 corpo=""; url=""; saida=""; metodo=GET
 while [ $# -gt 0 ]; do
-  case "$1" in -d) corpo="$2"; shift ;; -o) saida="$2"; shift ;; -X) metodo="$2"; shift ;; -w|-m|-H) shift ;; http*) url="$1" ;; esac; shift
+  case "$1" in -d) corpo="$2"; shift ;; -o) saida="$2"; shift ;; -X) metodo="$2"; shift ;; -D) cabecalhos="$2"; shift ;; -w|-m|-H) shift ;; http*) url="$1" ;; esac; shift
 done
 responder() { [ -n "$saida" ] && printf '%s' "$2" > "$saida"; printf '%s' "$1"; }
 case "$url" in
+  *linkedin.com/v2/userinfo) printf '{"sub":"pessoa123","name":"Teste"}' ;;
+  *linkedin.com/v2/ugcPosts)
+    echo "$corpo" >> "$FALSOS_ROTEIRO/linkedin-publicados"
+    [ -n "${cabecalhos:-}" ] && printf 'HTTP/2 201\r\nx-restli-id: urn:li:share:999\r\n' > "$cabecalhos"
+    responder 201 '' ;;
   *discord*) echo "$corpo" >> "$FALSOS_ROTEIRO/discord-enviados"; responder "$(cat "$FALSOS_ROTEIRO/discord-http" 2>/dev/null || echo 204)" "" ;;
   *supabase*)
     [ -f "$FALSOS_ROTEIRO/supabase-sem-tabelas" ] && { responder 404 '{"code":"PGRST205"}'; exit 0; }

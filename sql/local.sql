@@ -59,3 +59,21 @@ create table if not exists conexao (
   desde   timestamptz not null default now()
 );
 insert into conexao (id) values (1) on conflict do nothing;
+
+-- Posts do LinkedIn: rascunho → agendado (janela de veto) → publicado | cancelado | falhou
+create table if not exists posts (
+  id            bigserial primary key,
+  criado_em     timestamptz not null default now(),
+  texto         text not null,
+  formato       text not null,
+  autor         text not null check (autor in ('eu', 'agente')),
+  fontes        jsonb not null default '[]',
+  estado        text not null default 'agendado' check (estado in ('agendado', 'publicado', 'cancelado', 'ensaio', 'falhou')),
+  publicar_em   timestamptz not null,
+  aviso_em      timestamptz,
+  janela_reiniciada boolean not null default false,
+  publicado_em  timestamptz,
+  linkedin_id   text,
+  sincronizado  boolean not null default false
+);
+create index if not exists posts_agendados on posts (publicar_em) where estado = 'agendado';

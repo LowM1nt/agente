@@ -35,6 +35,14 @@ while :; do
   ids=$(jq -r 'map(.id) | join(",")' <<<"$lote")
   sql -c "update eventos set sincronizado = true where id in ($ids)"
 done
+# 2. posts (estado e "próximo post"), se a tabela existir no painel
+posts=$(sql -c "select coalesce(json_agg(json_build_object('id', id, 'criado_em', criado_em, 'texto', texto, 'formato', formato,
+                  'autor', autor, 'estado', estado, 'publicar_em', publicar_em, 'publicado_em', publicado_em)), '[]')
+                from posts where not sincronizado" 2>/dev/null || echo '[]')
+if [ "$(jq length <<<"$posts")" -gt 0 ]; then
+  c=$(supa POST 'posts?on_conflict=id' "$posts" 'resolution=merge-duplicates,return=minimal')
+  [[ "$c" =~ ^2 ]] && sql -c "update posts set sincronizado = true where id in ($(jq -r 'map(.id) | join(",")' <<<"$posts"))"
+fi
 supa PATCH 'sincronizacao?id=eq.1' "{\"ultima_vez\": \"$(date -Iseconds)\"}" 'return=minimal' >/dev/null
 
 # 3. comandos do painel (lista permitida; o resto é recusado)
@@ -47,7 +55,9 @@ jq -c '.[]' "$r" | while read -r cmd; do
     retomar)       "$AGENTE_DIR/bin/agente" retomar >/dev/null; estado=executado ;;
     trocar_perfil) p=$(jq -r '.args.perfil // ""' <<<"$cmd")
                    if [ -n "$p" ] && "$AGENTE_DIR/bin/agente" modo "$p" >/dev/null 2>&1; then estado=executado; else estado=recusado; fi ;;
-    *)             estado=recusado ;;   # cancelar_post, produtos: entram nas fases seguintes
+    cancelar_post) p=$(jq -r '.args.post_id // ""' <<<"$cmd")
+                   if [[ "$p" =~ ^[0-9]+$ ]] && "$AGENTE_DIR/bin/agente-post" cancelar "$p" | grep -q cancelado; then estado=executado; else estado=recusado; fi ;;
+    *)             estado=recusado ;;   # produtos: entram na fase 5
   esac
   supa PATCH "comandos?id=eq.$id" "{\"estado\": \"$estado\", \"executado_em\": \"$(date -Iseconds)\"}" 'return=minimal' >/dev/null
   evento comando_painel painel "$(jq -cn --arg c "$nome" --arg e "$estado" '{comando:$c, estado:$e}')"

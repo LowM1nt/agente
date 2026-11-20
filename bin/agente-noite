@@ -278,7 +278,10 @@ if pode_continuar && [ "$feitas" -lt "$meta" ]; then
   done
 fi
 
-# 3. retro
+# 3. post (redator + revisor de post; só se houver entrega nova e a janela permitir)
+pode_continuar && { "$BIN/agente-post" >/dev/null || log "post não saiu nesta noite"; }
+
+# 4. retro
 guardar_memoria
 resumo_da_manha
 evento noite_encerrada agente '{}'
