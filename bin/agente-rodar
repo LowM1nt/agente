@@ -26,6 +26,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -f "$arq_prompt" ] || falha "prompt não encontrado: $arq_prompt"
+arq_original="$arq_prompt"
 export AGENTE_PAPEL="$papel"
 
 modo="${AGENTE_MODO:-$(modo_ativo)}"
@@ -101,6 +102,7 @@ elegiveis=0
 for modelo in "${cadeia[@]}"; do
   [ -n "$excluir" ] && [ "$modelo" = "$excluir" ] && { log "pulando $modelo (é o mesmo do executor)"; continue; }
   elegiveis=$((elegiveis+1))
+  arq_prompt="$arq_original"; reparou=0
   while :; do
     "$AGENTE_DIR/bin/vigia-conexao" --esperar
     uso_in=""; uso_out=""; uso_custo=""; t0=$(date +%s)
@@ -108,7 +110,19 @@ for modelo in "${cadeia[@]}"; do
       if [ -n "$schema" ]; then
         if ! extrair_json < "$tmp/texto" > "$tmp/json" || ! validar_schema "$schema" "$tmp/json"; then
           registrar_uso "$modelo" $(( $(date +%s)-t0 )) "$uso_in" "$uso_out" "$uso_custo" 0
-          log "saída de $modelo fora do schema; tentando o próximo"; break
+          if [ "$reparou" -eq 0 ]; then
+            # uma segunda chance no MESMO modelo, com o erro exato da validação
+            reparou=1
+            { cat "$arq_original"; echo
+              echo "## Sua resposta anterior foi rejeitada pela validação"
+              head -c 1500 "$ESTADO_DIR/ajv.err" 2>/dev/null || echo "não era um JSON válido"; echo
+              echo "Início da resposta rejeitada:"; head -c 800 "$tmp/texto"; echo
+              echo "Responda de novo APENAS com o JSON, corrigindo exatamente o que a validação apontou (valores de enum exatamente como no schema, sem acentos)."
+            } > "$tmp/prompt-reparo"
+            arq_prompt="$tmp/prompt-reparo"
+            log "saída de $modelo fora do schema; pedindo correção ao mesmo modelo"; continue
+          fi
+          log "saída de $modelo fora do schema de novo; tentando o próximo"; break
         fi
         cp "$tmp/json" "$tmp/final"
       else cp "$tmp/texto" "$tmp/final"; fi
@@ -133,7 +147,7 @@ for modelo in "${cadeia[@]}"; do
         sed -i -E "s/^modo: [a-z]+/modo: $fb/" "$MODELOS"; echo 0 > "$contador"
         evento fallback_acionado agente "$(jq -cn --arg de "$modo" --arg para "$fb" --arg m "$modelo" '{de:$de, para:$para, modelo:$m}')"
         avisar "⚠️ Fallback: 2 falhas seguidas de limite/credencial no perfil \`$modo\` ($modelo). Troquei para \`$fb\`. A volta é manual: \`agente modo $modo\`."
-        exec "$0" "$papel" "$arq_prompt" --dir "$dir" ${schema:+--schema "$schema"} ${excluir:+--excluir-modelo "$excluir"} ${saida:+--saida "$saida"}
+        exec "$0" "$papel" "$arq_original" --dir "$dir" ${schema:+--schema "$schema"} ${excluir:+--excluir-modelo "$excluir"} ${saida:+--saida "$saida"}
       fi
     fi
     break

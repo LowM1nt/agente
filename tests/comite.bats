@@ -58,3 +58,13 @@ preparar_fila() {
   [ "$(sql_t "select estado from tarefas where id='$id'")" = na_fila_de_dificeis ]
   [ ! -f "$AGENTE_DIR/estado/tarefas/$id/comite/sintese.json" ]
 }
+
+@test "membro que cai é substituído por um reserva, que segue nas rodadas seguintes" {
+  yq -i '.comite.reservas = ["m-r1"]' "$AGENTE_DIR/modelos.yaml"
+  id=$(preparar_fila)
+  roteiro m-c1.1 "$PLANO"; roteiro m-c2 erro; roteiro m-c3.1 "$PLANO"; roteiro m-r1.1 "$PLANO"
+  roteiro m-c1.2 "$SINTESE"; roteiro m-r1.2 "$SEM_LACUNA"; roteiro m-c3.2 "$SEM_LACUNA"
+  run "$AGENTE_DIR/bin/agente-comite"
+  [ "$(sql_t "select estado from tarefas where id='$id'")" = planejada ]
+  [ "$(grep -cx m-r1 "$FALSOS_ROTEIRO/chamadas")" -eq 2 ]     # planejou e depois criticou
+}

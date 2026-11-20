@@ -53,6 +53,10 @@ comite:                     # fila de difíceis: 3 provedores diferentes erram c
     - "google/gemini-3.5-flash"
     - "openrouter/nvidia/nemotron-3-ultra-550b-a55b:free"
     - "openrouter/baidu/ernie-5.5-flash-preview:free"
+  reservas:                 # entram no lugar de um membro que cair (testados em 20/11/2026)
+    - "openrouter/nvidia/nemotron-3.5-super-vl:free"
+    - "google/gemini-3.1-flash-lite"
+    - "openrouter/particle-ai/particle-1:free"
   max_ciclos_critica: 2
   max_por_noite: 1          # de preferência no fim de semana
   revisao_final_por: 2      # tarefa vinda do comitê: dois revisores diferentes

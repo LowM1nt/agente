@@ -82,3 +82,13 @@ EOF
   [ "$(sql_t "select count(*) from eventos where tipo='credencial_falhou'")" -eq 1 ]
   echo "$output" | grep -q "API key not valid"
 }
+
+@test "saída fora do schema ganha uma correção no mesmo modelo, com o erro da validação" {
+  roteiro m-exec.1 'ok:{"resumo":"curto","arquivos":"isto deveria ser lista"}'
+  roteiro m-exec.2 'ok:{"resumo":"corrigido depois do erro","arquivos":[]}'
+  run "$AGENTE_DIR/bin/agente-rodar" executor "$(prompt_simples)" --schema "$AGENTE_DIR/schemas/executor.json"
+  [ "$status" -eq 0 ]
+  [ "$(echo "$output" | tail -1 | jq -r .resumo)" = "corrigido depois do erro" ]
+  [ "$(cat "$AGENTE_DIR/estado/ultimo-modelo-executor")" = m-exec ]
+  ! grep -qx m-exec2 "$FALSOS_ROTEIRO/chamadas"
+}

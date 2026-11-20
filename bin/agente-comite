@@ -39,10 +39,17 @@ rodar() { # membro prompt schema saida
 evento comite_iniciado comite "$(jq -cn --arg i "$item" '{item:$i}')" "$id"
 
 # Rodada 1 — planos independentes
+mapfile -t reservas < <(yq -r '.comite.reservas[]?' "$MODELOS")
 validos=0
 for i in "${!membros[@]}"; do
   { cat "$P/comite-plano.md"; echo; contexto; } > "$c/p1-$i.md"
-  rodar "${membros[$i]}" "$c/p1-$i.md" "$S/comite-plano.json" "$c/plano-$i.json" && validos=$((validos+1))
+  if rodar "${membros[$i]}" "$c/p1-$i.md" "$S/comite-plano.json" "$c/plano-$i.json"; then validos=$((validos+1)); continue; fi
+  # membro fora do ar ou fora do formato: entra um reserva (que passa a ocupar o lugar dele nas próximas rodadas)
+  while [ "${#reservas[@]}" -gt 0 ]; do
+    r="${reservas[0]}"; reservas=("${reservas[@]:1}")
+    log "${membros[$i]} falhou; reserva: $r"
+    if rodar "$r" "$c/p1-$i.md" "$S/comite-plano.json" "$c/plano-$i.json"; then membros[$i]="$r"; validos=$((validos+1)); break; fi
+  done
 done
 if [ "$validos" -lt 2 ]; then
   sql -c "update tarefas set atualizado_em = now() where id = '$id'"
