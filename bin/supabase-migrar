@@ -16,13 +16,20 @@ consulta() { # sql → imprime o JSON da resposta; sai 1 se HTTP não for 2xx
   cat "$ESTADO_DIR/migrar.json"; [[ "$c" =~ ^2 ]]
 }
 
+# {{PAINEL_UID}}: o id (auth.users) do dono, achado pelo e-mail. Só é buscado se algum arquivo usar.
+PAINEL_UID=""
+if grep -lq '{{PAINEL_UID}}' "$AGENTE_DIR"/sql/supabase/*.sql 2>/dev/null; then
+  PAINEL_UID=$(consulta "select id from auth.users where email = '$PAINEL_EMAIL' limit 1" | jq -r '.[0].id // empty')
+  [[ "$PAINEL_UID" =~ ^[0-9a-f-]{36}$ ]] || falha "não achei o usuário $PAINEL_EMAIL no Supabase do painel"
+fi
+
 consulta "create table if not exists public._migracoes (nome text primary key, aplicada_em timestamptz not null default now());
           alter table public._migracoes enable row level security;" >/dev/null || falha "não consegui criar _migracoes"
 for f in "$AGENTE_DIR"/sql/supabase/*.sql; do
   nome=$(basename "$f")
   ja=$(consulta "select count(*) as n from public._migracoes where nome = '$nome'" | jq -r '.[0].n')
   [ "$ja" = 1 ] && { echo "= $nome (já aplicada)"; continue; }
-  corpo=$(sed "s/{{PAINEL_EMAIL}}/$PAINEL_EMAIL/g" "$f")
+  corpo=$(sed -e "s/{{PAINEL_EMAIL}}/$PAINEL_EMAIL/g" -e "s/{{PAINEL_UID}}/$PAINEL_UID/g" "$f")
   if consulta "$corpo
 insert into public._migracoes (nome) values ('$nome');" >/dev/null; then
     echo "✓ $nome"; evento migracao_aplicada agente "$(jq -cn --arg n "$nome" '{nome:$n}')"
