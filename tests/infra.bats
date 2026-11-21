@@ -102,3 +102,27 @@ load ajudante
   [ "$(sql_t "select count(*) from eventos where tipo='infra_falhou'")" -eq 1 ]
   grep -q 'semgrep indisponível' "$d/portoes.md"
 }
+
+@test "push da main recusado porque o remoto andou: traz, reaplica por cima e envia" {
+  remoto="$BATS_TEST_TMPDIR/remoto.git"; local_="$BATS_TEST_TMPDIR/local"; outro="$BATS_TEST_TMPDIR/outro"
+  git init -q --bare -b main "$remoto"
+  git clone -q "$remoto" "$local_"; git -C "$local_" -c user.name=t -c user.email=t@t commit -q --allow-empty -m base; git -C "$local_" push -q origin main
+  git clone -q "$remoto" "$outro"; git -C "$outro" -c user.name=t -c user.email=t@t commit -q --allow-empty -m "merge no GitHub"; git -C "$outro" push -q origin main
+  git -C "$local_" -c user.name=t -c user.email=t@t commit -q --allow-empty -m "lições da noite"
+  sql_t "insert into fila_saida (tipo, payload) values ('push', '{\"dir\":\"$local_\",\"branch\":\"main\"}')"
+  run "$AGENTE_DIR/bin/fila-saida"
+  [ "$(sql_t "select estado from fila_saida")" = enviado ]
+  [ "$(git -C "$remoto" log --format=%s main | head -2 | paste -sd'|')" = "lições da noite|merge no GitHub" ]
+}
+
+@test "push de branch de tarefa recusado não é reescrito" {
+  remoto="$BATS_TEST_TMPDIR/remoto.git"; local_="$BATS_TEST_TMPDIR/local"; outro="$BATS_TEST_TMPDIR/outro"
+  git init -q --bare -b main "$remoto"
+  git clone -q "$remoto" "$local_"; git -C "$local_" checkout -q -b tarefa; git -C "$local_" -c user.name=t -c user.email=t@t commit -q --allow-empty -m a; git -C "$local_" push -q origin tarefa
+  git clone -q -b tarefa "$remoto" "$outro"; git -C "$outro" -c user.name=t -c user.email=t@t commit -q --allow-empty -m b; git -C "$outro" push -q origin tarefa
+  git -C "$local_" -c user.name=t -c user.email=t@t commit -q --allow-empty -m c
+  sql_t "insert into fila_saida (tipo, payload) values ('push', '{\"dir\":\"$local_\",\"branch\":\"tarefa\"}')"
+  run "$AGENTE_DIR/bin/fila-saida"
+  [ "$(sql_t "select estado from fila_saida")" = pendente ]
+  [ "$(git -C "$remoto" log --format=%s tarefa | head -1)" = b ]
+}

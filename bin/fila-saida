@@ -21,9 +21,18 @@ enviar_discord() {
 }
 
 enviar_push() {
-  local dir branch; dir=$(jq -r .dir <<<"$1"); branch=$(jq -r .branch <<<"$1")
-  git -C "$dir" "${git_auth[@]}" push -u origin "$branch" 2>&1 | tail -3
-  return "${PIPESTATUS[0]}"
+  local dir branch saida rc; dir=$(jq -r .dir <<<"$1"); branch=$(jq -r .branch <<<"$1")
+  saida=$(GIT_TERMINAL_PROMPT=0 git -C "$dir" "${git_auth[@]}" push -u origin "$branch" 2>&1); rc=$?
+  # A main remota andou (ex.: merge feito no GitHub) e o agente tem commits locais (lições, conquistas):
+  # traz as novidades, reaplica os commits locais por cima e tenta de novo. Só na main: branch de tarefa é do agente.
+  if [ "$rc" -ne 0 ] && [ "$branch" = main ] && grep -qE 'non-fast-forward|fetch first|rejected' <<<"$saida"; then
+    saida=$(GIT_TERMINAL_PROMPT=0 git -C "$dir" "${git_auth[@]}" \
+              -c user.name="${AGENTE_GIT_NOME:-agente}" -c user.email="${AGENTE_GIT_EMAIL:-agente@localhost}" \
+              pull --rebase --autostash -q origin main 2>&1 &&
+            GIT_TERMINAL_PROMPT=0 git -C "$dir" "${git_auth[@]}" push -u origin main 2>&1); rc=$?
+  fi
+  tail -3 <<<"$saida"
+  return "$rc"
 }
 
 enviar_pr() {
